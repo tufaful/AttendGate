@@ -15,6 +15,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Spring
@@ -49,16 +51,11 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CenterFocusWeak
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Sensors
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.Update
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.WarningAmber
@@ -107,12 +104,9 @@ import com.example.core.biometric.QualityIssue
 import com.example.core.camera.CameraPreviewSurface
 import com.example.core.camera.FaceCameraAnalyzer
 import com.example.core.common.ClockIntegrityTracker
-import com.example.core.database.PunchEventType
 import com.example.core.database.TerminalPunchMode
 import com.example.core.database.TerminalState
-import com.example.core.database.VerificationMethod
 import com.example.core.designsystem.LocalTerminalStatusColors
-import com.example.domain.usecase.attendance.DuplicateReason
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
@@ -211,14 +205,26 @@ fun TerminalScreen(
         label = "terminal_accent"
     )
 
+    val fullScreenBanner = state.activeBanner.takeIf {
+        it is TerminalResultBanner.Success || it is TerminalResultBanner.Duplicate
+    }
+    val failureBanner = state.activeBanner as? TerminalResultBanner.Failure
+    var lastFullScreenBanner by remember { mutableStateOf<TerminalResultBanner?>(null) }
+    var lastFailureBanner by remember { mutableStateOf<TerminalResultBanner.Failure?>(null) }
+    if (fullScreenBanner != null) lastFullScreenBanner = fullScreenBanner
+    if (failureBanner != null) lastFailureBanner = failureBanner
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF040810))
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
             TerminalTopBar(
                 nowUtcMs = state.nowUtcMs,
                 zoneId = zoneId,
@@ -264,9 +270,9 @@ fun TerminalScreen(
                     )
                 }
 
-                // Non-blocking floating bottom HUD banner (works across live camera and standby dashboard)
+                // Compact floating bottom HUD card reserved for failure feedback so live camera stays unobstructed
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = state.activeBanner != null,
+                    visible = failureBanner != null,
                     enter = slideInVertically(
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         initialOffsetY = { it / 2 }
@@ -281,23 +287,42 @@ fun TerminalScreen(
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    when (val banner = state.activeBanner) {
-                        is TerminalResultBanner.Success -> FloatingSuccessBanner(
-                            banner = banner,
-                            zoneId = zoneId,
-                            onDismiss = viewModel::dismissBannerNow
-                        )
-                        is TerminalResultBanner.Duplicate -> FloatingDuplicateBanner(
+                    val banner = failureBanner ?: lastFailureBanner
+                    if (banner != null) {
+                        FloatingFailureBanner(
                             banner = banner,
                             onDismiss = viewModel::dismissBannerNow
                         )
-                        is TerminalResultBanner.Failure -> FloatingFailureBanner(
-                            banner = banner,
-                            onDismiss = viewModel::dismissBannerNow
-                        )
-                        null -> Unit
                     }
                 }
+            }
+        }
+
+        // Full-screen dark glow confirmation overlay for Success and Duplicate results
+        // Mounted above the live camera/standby column so camera never unbinds and next-face interrupt works seamlessly
+        AnimatedVisibility(
+            visible = fullScreenBanner != null,
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                targetScale = 0.97f,
+                animationSpec = tween(150)
+            ),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            when (val banner = fullScreenBanner ?: lastFullScreenBanner) {
+                is TerminalResultBanner.Success -> FullScreenSuccessOverlay(
+                    banner = banner,
+                    zoneId = zoneId,
+                    onDismiss = viewModel::dismissBannerNow
+                )
+                is TerminalResultBanner.Duplicate -> FullScreenDuplicateOverlay(
+                    banner = banner,
+                    onDismiss = viewModel::dismissBannerNow
+                )
+                else -> Unit
             }
         }
     }
@@ -1102,451 +1127,6 @@ private fun FaceReticleOverlay(
         }
     }
 }
-
-@Composable
-private fun FloatingSuccessBanner(
-    banner: TerminalResultBanner.Success,
-    zoneId: ZoneId,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val language = LocalAppLanguage.current
-    val statusColors = LocalTerminalStatusColors.current
-    val event = banner.event
-    val isBn = language == AppLanguage.BENGALI
-    val isIn = event.eventType == PunchEventType.IN.name || event.eventType == PunchEventType.BREAK_IN.name
-    val badgeColor = if (isIn) statusColors.verified else statusColors.warning
-    val displayName = if (isBn && event.employeeNameBnSnapshot.isNotBlank()) {
-        event.employeeNameBnSnapshot
-    } else {
-        event.employeeNameSnapshot
-    }
-    val typeLabel = when (event.eventType) {
-        PunchEventType.IN.name -> strings.checkIn
-        PunchEventType.OUT.name -> strings.checkOut
-        PunchEventType.BREAK_OUT.name -> strings.breakOut
-        else -> strings.breakIn
-    }
-    val methodLabel = when (event.verificationMethod) {
-        VerificationMethod.FACE.name -> strings.methodFace
-        VerificationMethod.FINGERPRINT.name -> strings.methodFingerprint
-        VerificationMethod.PIN.name -> strings.methodPin
-        VerificationMethod.QR.name -> strings.methodQr
-        else -> strings.methodAdminApproval
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xEB091719),
-        border = BorderStroke(1.5.dp, badgeColor.copy(alpha = 0.85f)),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onDismiss)
-            .testTag("floating_punch_success_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor.copy(alpha = 0.16f))
-                        .border(2.dp, badgeColor, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!event.employeePhotoUriSnapshot.isNullOrBlank()) {
-                        AsyncImage(
-                            model = event.employeePhotoUriSnapshot,
-                            contentDescription = stringResource(R.string.cd_employee_photo),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = badgeColor,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${event.employeeCodeSnapshot}  •  ${event.departmentSnapshot}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val methodIcon = if (event.verificationMethod == VerificationMethod.FINGERPRINT.name) {
-                            Icons.Filled.Fingerprint
-                        } else {
-                            Icons.Filled.VerifiedUser
-                        }
-                        MetaPill(methodIcon, methodLabel, MaterialTheme.colorScheme.primary)
-                        if (event.isLate) {
-                            MetaPill(Icons.Filled.WarningAmber, "+${event.lateMinutes}m Late", statusColors.warning)
-                        } else if (event.overtimeMinutes > 0) {
-                            MetaPill(Icons.Filled.Storage, "+${event.overtimeMinutes}m OT", statusColors.verified)
-                        }
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Surface(
-                        color = badgeColor,
-                        shape = RoundedCornerShape(100.dp)
-                    ) {
-                        Text(
-                            text = typeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF070D17),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = formatLocalizedTime(event.captureTimestampUtcMs, zoneId, language, withSeconds = true),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeColor
-                    )
-                }
-            }
-
-            if (banner.replacedPreviousOutUtcMs != null) {
-                val prevText = formatLocalizedTime(banner.replacedPreviousOutUtcMs, zoneId, language, withSeconds = false)
-                val newText = formatLocalizedTime(event.captureTimestampUtcMs, zoneId, language, withSeconds = false)
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("out_time_updated_banner")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Icon(Icons.Filled.Update, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = if (isBn) {
-                                "আউট টাইম আপডেট হয়েছে ($prevText → $newText)"
-                            } else {
-                                "OUT time updated ($prevText → $newText)"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            if (banner.missingPreviousIn) {
-                Surface(
-                    color = statusColors.warning.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, statusColors.warning.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("missing_previous_in_banner")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = statusColors.warning, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = if (isBn) "পূর্বের প্রবেশ (IN) পাওয়া যায়নি — ফ্ল্যাগড" else "No prior IN found — flagged",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusColors.warningOnContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            if (banner.missingPreviousOut) {
-                Text(
-                    text = if (isBn) {
-                        "পূর্বের সেশনের OUT অনুপস্থিত — নতুন IN হিসেবে সংরক্ষিত।"
-                    } else {
-                        "Previous session missing OUT — logged as new IN."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = statusColors.warningOnContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingDuplicateBanner(
-    banner: TerminalResultBanner.Duplicate,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val statusColors = LocalTerminalStatusColors.current
-    val isBn = LocalAppLanguage.current == AppLanguage.BENGALI
-    val displayName = if (isBn && banner.employeeNameBn.isNotBlank()) {
-        banner.employeeNameBn
-    } else {
-        banner.employeeName
-    }
-    val detailText = when (banner.reason) {
-        DuplicateReason.ALREADY_CHECKED_IN -> if (isBn) {
-            "আজকের প্রবেশ (IN) ইতিমধ্যেই রেকর্ড করা হয়েছে।"
-        } else {
-            "Already checked IN for today."
-        }
-        DuplicateReason.ALREADY_CHECKED_OUT -> if (isBn) {
-            "আজকের প্রস্থান (OUT) ইতিমধ্যেই রেকর্ড করা হয়েছে।"
-        } else {
-            "Already checked OUT for today."
-        }
-        DuplicateReason.MIN_OUT_GAP -> {
-            val waitLabel = formatWaitDuration(banner.retryAfterSeconds ?: 60, isBn)
-            if (isBn) {
-                "প্রস্থানের ন্যূনতম বিরতি বাকি ($waitLabel)।"
-            } else {
-                "Minimum OUT gap remaining ($waitLabel)."
-            }
-        }
-        else -> {
-            val suffix = banner.retryAfterSeconds?.let { " (${formatWaitDuration(it, isBn)})" }.orEmpty()
-            "${strings.errDuplicatePunch}$suffix"
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xEB221706),
-        border = BorderStroke(1.5.dp, statusColors.warning.copy(alpha = 0.9f)),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onDismiss)
-            .testTag("floating_punch_duplicate_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(statusColors.warning.copy(alpha = 0.18f))
-                    .border(1.5.dp, statusColors.warning, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.WarningAmber,
-                    contentDescription = null,
-                    tint = statusColors.warning,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = strings.stateDuplicatePunch,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = statusColors.warning
-                )
-                Text(
-                    text = "$displayName (${banner.employeeCode})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = detailText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingFailureBanner(
-    banner: TerminalResultBanner.Failure,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val statusColors = LocalTerminalStatusColors.current
-    val isBn = LocalAppLanguage.current == AppLanguage.BENGALI
-    val headline = when {
-        banner.code == "FINGERPRINT_MISMATCH" -> if (isBn) "ফিঙ্গারপ্রিন্ট মেলেনি" else "FINGERPRINT NOT RECOGNIZED"
-        banner.code == "FINGERPRINT_DISABLED" -> if (isBn) "ফিঙ্গারপ্রিন্ট বন্ধ" else "FINGERPRINT DISABLED"
-        banner.state == TerminalState.LIVENESS_FAILED -> strings.stateLivenessFailed
-        banner.state == TerminalState.DEVICE_ERROR -> strings.stateDeviceError
-        else -> strings.stateUnknownFace
-    }
-    val message = when (banner.code) {
-        "LIVENESS_FAILED" -> strings.errLivenessFailed
-        "MODEL_UNAVAILABLE" -> strings.errModelUnavailable
-        "NO_ENROLLMENTS" -> strings.errEnrollmentUnavailable
-        "UNKNOWN_FACE" -> strings.errUnknownFace
-        "FINGERPRINT_MISMATCH" -> if (isBn) "নিবন্ধিত ফিঙ্গারপ্রিন্টের সাথে মেলেনি — আবার চেষ্টা করুন।" else "Fingerprint not enrolled or did not match."
-        "FINGERPRINT_DISABLED" -> if (isBn) "সেটিংস থেকে ফিঙ্গারপ্রিন্ট পাঞ্চ চালু করুন।" else "Fingerprint punch is disabled in Settings."
-        "AMBIGUOUS_MATCH" -> if (isBn) "একাধিক কর্মীর মুখ কাছাকাছি মিলে গেছে — নিরাপত্তার জন্য বাতিল।" else "Ambiguous close match between enrolled profiles."
-        "MODEL_MISMATCH" -> if (isBn) "মডেল বা ডাইমেনশন বদলেছে — কর্মীর মুখ পুনঃনিবন্ধন (Re-Enroll) করুন।" else "Recognition model changed — please re-enroll employee face."
-        else -> banner.detail.ifBlank { strings.errUnknownFace }
-    }
-
-    val diagnosticLine = remember(banner.code, banner.bestScore, banner.secondScore, banner.thresholdUsed, isBn) {
-        val pct = { v: Float ->
-            val p = (v.coerceIn(0f, 1f) * 100f).toInt().toString()
-            if (isBn) "${toBengaliDigits(p)}%" else "$p%"
-        }
-        when {
-            banner.code == "AMBIGUOUS_MATCH" && banner.bestScore != null && banner.secondScore != null -> {
-                if (isBn) "১ম মিল: ${pct(banner.bestScore)}  •  ২য় মিল: ${pct(banner.secondScore)}"
-                else "Top: ${pct(banner.bestScore)}  •  2nd: ${pct(banner.secondScore)}"
-            }
-            banner.code == "UNKNOWN_FACE" && banner.bestScore != null && banner.thresholdUsed != null -> {
-                if (isBn) "সেরা মিল: ${pct(banner.bestScore)} (প্রয়োজন: ${pct(banner.thresholdUsed)})"
-                else "Best match: ${pct(banner.bestScore)} (threshold: ${pct(banner.thresholdUsed)})"
-            }
-            else -> null
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xEB260A10),
-        border = BorderStroke(1.5.dp, statusColors.danger.copy(alpha = 0.88f)),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onDismiss)
-            .testTag("floating_punch_failure_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(statusColors.danger.copy(alpha = 0.18f))
-                    .border(1.5.dp, statusColors.danger, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (banner.code.startsWith("FINGERPRINT")) Icons.Filled.Fingerprint else Icons.Filled.ErrorOutline,
-                    contentDescription = null,
-                    tint = statusColors.danger,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = statusColors.danger
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (diagnosticLine != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = diagnosticLine,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusColors.warning,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("failure_diagnostic_score")
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun formatWaitDuration(totalSeconds: Int, isBn: Boolean): String {
-    val safe = totalSeconds.coerceAtLeast(1)
-    fun digits(v: Int): String = if (isBn) toBengaliDigits(v.toString()) else v.toString()
-    val hours = safe / 3600
-    val minutes = (safe % 3600) / 60
-    val seconds = safe % 60
-    return when {
-        hours > 0 && minutes > 0 -> if (isBn) "${digits(hours)} ঘণ্টা ${digits(minutes)} মিনিট" else "${hours}h ${minutes}m"
-        hours > 0 -> if (isBn) "${digits(hours)} ঘণ্টা" else "${hours}h"
-        minutes > 0 -> if (isBn) "${digits(minutes)} মিনিট" else "${minutes} min"
-        else -> if (isBn) "${digits(seconds)} সেকেন্ড" else "${seconds}s"
-    }
-}
-
-@Composable
-private fun MetaPill(icon: ImageVector, label: String, color: Color) {
-    Surface(
-        color = color.copy(alpha = 0.16f),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White)
-        }
-    }
-}
-
-
-
 private fun resolveStateCopy(
     state: TerminalUiState,
     strings: com.example.core.localization.AppStrings

@@ -61,7 +61,8 @@ sealed interface TerminalResultBanner {
         val missingPreviousOut: Boolean,
         val missingPreviousIn: Boolean,
         val replacedPreviousOutUtcMs: Long?,
-        override val createdAtMs: Long
+        override val createdAtMs: Long,
+        val holdDurationMs: Long = 3_000L
     ) : TerminalResultBanner
 
     data class Duplicate(
@@ -71,7 +72,10 @@ sealed interface TerminalResultBanner {
         val previousEventType: String,
         val reason: DuplicateReason?,
         val retryAfterSeconds: Int?,
-        override val createdAtMs: Long
+        override val createdAtMs: Long,
+        val employeePhotoUri: String? = null,
+        val department: String = "",
+        val holdDurationMs: Long = 3_000L
     ) : TerminalResultBanner
 
     data class Failure(
@@ -775,12 +779,14 @@ class TerminalViewModel(
                         config = _uiState.value.config
                     )
                 }
+                val holdMs = holdSec * 1_000L
                 val banner = TerminalResultBanner.Success(
                     event = result.event,
                     missingPreviousOut = result.missingPreviousOut,
                     missingPreviousIn = result.missingPreviousIn,
                     replacedPreviousOutUtcMs = result.replacedPreviousOutUtcMs,
-                    createdAtMs = nowUtc
+                    createdAtMs = nowUtc,
+                    holdDurationMs = holdMs
                 )
                 _uiState.update {
                     it.copy(
@@ -789,7 +795,7 @@ class TerminalViewModel(
                         qualityIssue = null
                     )
                 }
-                scheduleBannerAutoHide(holdSec * 1_000L)
+                scheduleBannerAutoHide(holdMs)
             }
             is PunchSubmissionResult.Duplicate -> {
                 bannerOwnerTrackingId = trackingId
@@ -807,6 +813,7 @@ class TerminalViewModel(
                         )
                     }
                 }
+                val duplicateHoldMs = (holdSec.coerceAtLeast(2)) * 1_000L
                 val banner = TerminalResultBanner.Duplicate(
                     employeeName = result.employee.fullName,
                     employeeNameBn = result.employee.fullNameBn,
@@ -814,7 +821,10 @@ class TerminalViewModel(
                     previousEventType = result.previousType.name,
                     reason = result.reason,
                     retryAfterSeconds = result.retryAfterSeconds,
-                    createdAtMs = nowUtc
+                    createdAtMs = nowUtc,
+                    employeePhotoUri = result.employee.photoUri,
+                    department = result.employee.departmentName,
+                    holdDurationMs = duplicateHoldMs
                 )
                 _uiState.update {
                     it.copy(
@@ -823,7 +833,7 @@ class TerminalViewModel(
                         qualityIssue = null
                     )
                 }
-                scheduleBannerAutoHide((holdSec.coerceAtLeast(2)) * 1_000L)
+                scheduleBannerAutoHide(duplicateHoldMs)
             }
             is PunchSubmissionResult.Rejected -> {
                 stopDuplicateVoiceLoop(silenceAudio = true)
