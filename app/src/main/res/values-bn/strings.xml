@@ -1,0 +1,91 @@
+<resources>
+    <string name="app_name">AttendGate</string>
+    <string name="terminal_subtitle">বায়োমেট্রিক হাজিরা টার্মিনাল</string>
+    <string name="cd_app_logo">AttendGate টার্মিনাল লোগো</string>
+    <string name="cd_admin_lock">অ্যাডমিন কনসোল খুলুন</string>
+    <string name="cd_language_switch">ভাষা পরিবর্তন করুন</string>
+    <string name="cd_back">পিছনে যান</string>
+    <string name="cd_employee_photo">কর্মচারীর ছবি</string>
+    <string name="cd_camera_preview">লাইভ সামনের ক্যামেরা প্রিভিউ</string>
+    <string name="cd_qr_code">কর্মচারীর হাজিরা QR কোড</string>
+    <string name="cd_sync_now">এখনই সিঙ্ক করুন</string>
+    <string name="cd_toggle_camera">ক্যামেরা পরিবর্তন করুন</string>
+
+    <!-- Statuses -->
+    <string name="status_online">অনলাইন</string>
+    <string name="status_offline">অফলাইন</string>
+    <string name="status_sync_pending">%1$dটি বাকি</string>
+    <string name="status_kiosk_active">কিয়স্ক লক</string>
+
+    <!-- Terminal States -->
+    <string name="state_initializing">চালু হচ্ছে</string>
+    <string name="state_initializing_hint">ক্যামেরা এবং বায়োমেট্রিক ইঞ্জিন প্রস্তুত হচ্ছে…</string>
+    <string name="state_ready">প্রস্তুত</string>
+    <string name="state_ready_hint">ক্যামেরার সামনে দাঁড়ান এবং সোজা তাকান</string>
+    <string name="state_face_detected">মুখ শনাক্ত হয়েছে</string>
+    <string name="state_face_detected_hint">ফ্রেমের ভিতরে স্থির থাকুন</string>
+    <string name="state_quality_check">মান যাচাই</string>
+    <string name="state_quality_check_hint">আলো, দূরত্ব ও অবস্থান যাচাই হচ্ছে…</string>
+    <string name="state_liveness_check">লাইভনেস যাচাই</string>
+    <string name="state_liveness_check_hint">স্বাভাবিকভাবে চোখের পলক ফেলুন বা সামান্য মাথা ঘোরান</string>
+    <string name="state_identifying">পরিচয় যাচাই</string>
+    <string name="state_identifying_hint">এনক্রিপ্টেড বায়োমেট্রিক টেমপ্লেট মেলানো হচ্ছে…</string>
+    <string name="state_employee_found">কর্মচারী পাওয়া গেছে</string>
+    <string name="state_employee_found_hint">পরিচয় নিশ্চিত হয়েছে</string>
+    <string name="state_punch_processing">হাজিরা সংরক্ষণ হচ্ছে</string>
+    <string name="state_punch_processing_hint">শিফট অবস্থা নির্ধারণ ও রেকর্ড সংরক্ষণ হচ্ছে…</string>
+    <string name="state_punch_success">হাজিরা গৃহীত হয়েছে</string>
+    <string name="state_unknown_face">মুখ পরিচিত নয়</string>
+    <string name="state_liveness_failed">লাইভনেস ব্যর্থ</string>
+    <string name="state_duplicate_punch">ডুপ্লিকেট পাঞ্চ</string>
+    <string name="state_offline_mode">অফলাইন মোড</string>
+    <string name="state_sync_pending">সিঙ্ক অপেক্ষমাণ</string>
+    <string name="state_device_error">ডিভাইস ত্রুটি</string>
+
+    <!-- Failure Messages -->
+    <string name="err_unknown_face">মুখ শনাক্ত করা যায়নি।</string>
+    <string name="err_multiple_faces">একাধিক মুখ শনাক্ত হয়েছে।</string>
+    <string name="err_move_closer">দয়া করে আরও কাছে আসুন।</string>
+    <string name="err_move_back">দয়া করে সামান্য পিছনে যান।</string>
+    <string name="err_center_face">আপনার মুখ ফ্রেমের মাঝখানে রাখুন।</string>
+    <string name="err_look_straight">দয়া করে ক্যামেরার দিকে সোজা তাকান।</string>
+    <string name="err_improve_lighting">আলো বাড়ান।</string>
+    <string name="err_liveness_failed">লাইভনেস যাচাই ব্যর্থ হয়েছে।</string>
+    <string name="err_enrollment_unavailable">কর্মচারীর ফেস নিবন্ধন পাওয়া যায়নি।</string>
+    <string name="err_model_unavailable">ফেস রিকগনিশন মডেল ইনস্টল নেই। পিন, QR বা অ্যাডমিন অনুমোদন ব্যবহার করুন, অথবা অ্যাডমিন › সেটিংস থেকে বৈধ TFLite মডেল যোগ করুন।</string>
+    <string name="err_duplicate_punch">হাজিরা ইতিমধ্যে রেকর্ড করা হয়েছে।</string>
+    <string name="err_camera_permission">ফেস ও QR যাচাইয়ের জন্য ক্যামেরার অনুমতি প্রয়োজন।</string>
+    <string name="err_offline_biometric_blocked">টার্মিনাল নীতি অনুযায়ী অফলাইন বায়োমেট্রিক বন্ধ আছে। অ্যাডমিন অনুমোদন ব্যবহার করুন।</string>
+    <string name="grant_camera_permission">ক্যামেরা চালু করুন</string>
+
+    <!-- Actions & Fallbacks -->
+    <string name="action_pin">পিন</string>
+    <string name="action_qr">QR কোড</string>
+    <string name="action_approval">অ্যাডমিন অনুমোদন</string>
+    <string name="action_admin">অ্যাডমিন</string>
+    <string name="action_retry">আবার স্ক্যান করুন</string>
+    <string name="action_cancel">বাতিল</string>
+    <string name="action_confirm">নিশ্চিত করুন</string>
+    <string name="action_save">সংরক্ষণ</string>
+    <string name="action_delete">মুছুন</string>
+    <string name="action_close">বন্ধ</string>
+
+    <!-- Stats -->
+    <string name="stat_present">উপস্থিত</string>
+    <string name="stat_punches">পাঞ্চ</string>
+    <string name="stat_late">বিলম্ব</string>
+    <string name="stat_queued">অপেক্ষমাণ</string>
+    <string name="last_punch_label">সর্বশেষ নিশ্চিত হাজিরা</string>
+    <string name="no_punches_today">আজ কোনো হাজিরা রেকর্ড হয়নি</string>
+
+    <!-- Punch types -->
+    <string name="punch_in">প্রবেশ (IN)</string>
+    <string name="punch_out">প্রস্থান (OUT)</string>
+    <string name="punch_break_out">বিরতি শুরু</string>
+    <string name="punch_break_in">বিরতি শেষ</string>
+    <string name="returning_ready">%1$d সেকেন্ডে প্রস্তুত স্ক্রিনে ফিরবে</string>
+    <string name="sync_status_synced">সার্ভারে নিশ্চিত</string>
+    <string name="sync_status_pending">সিঙ্ক বাকি (অফলাইন)</string>
+    <string name="sync_status_failed">সিঙ্ক ব্যর্থ (কিউতে আছে)</string>
+    <string name="sync_status_conflict">দ্বন্দ্ব চিহ্নিত</string>
+</resources>

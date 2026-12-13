@@ -1,0 +1,8 @@
+{
+  "name": "AttendGate",
+  "description": "Transform your Android device into a secure, offline-capable biometric face attendance terminal with automated punching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

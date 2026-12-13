@@ -1,0 +1,154 @@
+package com.example.feature.terminal
+
+enum class SessionOutcome {
+    SUCCESS,
+    DUPLICATE,
+    FAILURE
+}
+
+sealed interface FrameTrackingDecision {
+    data class Proceed(val isNewPersonInterrupt: Boolean) : FrameTrackingDecision
+    data object HoldCurrentOutcome : FrameTrackingDecision
+}
+
+/**
+ * Coordinates continuous ZKTeco-style tracking-ID handoff and stationary duplicate/voice throttling.
+ *
+ * Rules:
+ * 1. Whenever a new ML Kit trackingId enters the frame, any previous person's outcome/banner hold
+ *    is interrupted immediately with zero delay.
+ * 2. When the same person remains stationary in frame after a successful punch, the success card is
+ *    held briefly (~1.2s) so the user can read it, after which the very next frame proceeds and
+ *    transitions to a non-blocking Duplicate Warning banner.
+ * 3. While the same person remains stationary in Duplicate/Failure state, re-checks and voice cues
+ *    are throttled so the HUD stays steady without audio stuttering.
+ */
+class ContinuousFaceSessionTracker(
+    private val successHoldMs: Long = 1_200L,
+    private val duplicateRecheckIntervalMs: Long = 1_500L,
+    private val failureRetryIntervalMs: Long = 1_200L,
+    private val noFaceClearDelayMs: Long = 350L,
+    private val voiceRepeatCooldownMs: Long = 5_000L
+) {
+    private var lastTrackingId: Int? = null
+    private var lastOutcome: SessionOutcome? = null
+    private var lastOutcomeAtMs: Long = Long.MIN_VALUE
+    private var firstNoFaceAtMs: Long? = null
+
+    private var lastVoiceTrackingId: Int? = null
+    private var lastVoiceOutcome: SessionOutcome? = null
+    private var lastVoiceAtMs: Long = Long.MIN_VALUE
+
+    private var noMatchTrackingId: Int? = null
+    private var consecutiveNoMatchCount: Int = 0
+
+    fun evaluateFaceFrame(trackingId: Int?, elapsedMs: Long): FrameTrackingDecision {
+        firstNoFaceAtMs = null
+
+        val previousId = lastTrackingId
+        if (trackingId != null && lastOutcome != null && (previousId == null || trackingId != previousId)) {
+            resetTrackingOutcomeOnly()
+            return FrameTrackingDecision.Proceed(isNewPersonInterrupt = true)
+        }
+        if (trackingId != null && noMatchTrackingId != null && trackingId != noMatchTrackingId) {
+            noMatchTrackingId = null
+            consecutiveNoMatchCount = 0
+            return FrameTrackingDecision.Proceed(isNewPersonInterrupt = true)
+        }
+
+        val outcome = lastOutcome
+        if (outcome != null && trackingId != null && trackingId == previousId && lastOutcomeAtMs != Long.MIN_VALUE) {
+            val holdMs = when (outcome) {
+                SessionOutcome.SUCCESS -> successHoldMs
+                SessionOutcome.DUPLICATE -> duplicateRecheckIntervalMs
+                SessionOutcome.FAILURE -> failureRetryIntervalMs
+            }
+            if (elapsedMs - lastOutcomeAtMs in 0L until holdMs) {
+                return FrameTrackingDecision.HoldCurrentOutcome
+            }
+        }
+        return FrameTrackingDecision.Proceed(isNewPersonInterrupt = false)
+    }
+
+    /**
+     * Requires 2 consecutive NoMatch evaluations for the same tracked face before surfacing
+     * an Unknown Face failure banner, preventing single-frame motion blur false rejects.
+     */
+    fun shouldReportNoMatch(trackingId: Int?, requiredAttempts: Int = 2): Boolean {
+        if (trackingId == null) {
+            consecutiveNoMatchCount = 0
+            noMatchTrackingId = null
+            return true
+        }
+        if (noMatchTrackingId != trackingId) {
+            noMatchTrackingId = trackingId
+            consecutiveNoMatchCount = 1
+        } else {
+            consecutiveNoMatchCount++
+        }
+        return consecutiveNoMatchCount >= requiredAttempts.coerceAtLeast(1)
+    }
+
+    /**
+     * Returns true when consecutive empty frames exceed [noFaceClearDelayMs] and the face session
+     * should transition back to idle READY.
+     */
+    fun onNoFace(elapsedMs: Long): Boolean {
+        val started = firstNoFaceAtMs
+        if (started == null) {
+            firstNoFaceAtMs = elapsedMs
+            return false
+        }
+        if (elapsedMs - started >= noFaceClearDelayMs) {
+            resetTrackingOutcomeOnly()
+            return true
+        }
+        return false
+    }
+
+    fun recordOutcome(trackingId: Int?, outcome: SessionOutcome, elapsedMs: Long) {
+        lastTrackingId = trackingId
+        lastOutcome = outcome
+        lastOutcomeAtMs = elapsedMs
+        firstNoFaceAtMs = null
+        noMatchTrackingId = null
+        consecutiveNoMatchCount = 0
+    }
+
+    fun shouldPlayVoice(trackingId: Int?, outcome: SessionOutcome, elapsedMs: Long): Boolean {
+        if (outcome == SessionOutcome.SUCCESS) {
+            lastVoiceTrackingId = trackingId
+            lastVoiceOutcome = outcome
+            lastVoiceAtMs = elapsedMs
+            return true
+        }
+        val samePersonSameOutcome = trackingId != null &&
+            trackingId == lastVoiceTrackingId &&
+            outcome == lastVoiceOutcome &&
+            lastVoiceAtMs != Long.MIN_VALUE &&
+            (elapsedMs - lastVoiceAtMs) in 0L until voiceRepeatCooldownMs
+        if (samePersonSameOutcome) {
+            return false
+        }
+        lastVoiceTrackingId = trackingId
+        lastVoiceOutcome = outcome
+        lastVoiceAtMs = elapsedMs
+        return true
+    }
+
+    fun resetAll() {
+        resetTrackingOutcomeOnly()
+        lastVoiceTrackingId = null
+        lastVoiceOutcome = null
+        lastVoiceAtMs = Long.MIN_VALUE
+    }
+
+    private fun resetTrackingOutcomeOnly() {
+        lastTrackingId = null
+        lastOutcome = null
+        lastOutcomeAtMs = Long.MIN_VALUE
+        firstNoFaceAtMs = null
+        noMatchTrackingId = null
+        consecutiveNoMatchCount = 0
+    }
+}
