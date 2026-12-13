@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -105,18 +105,45 @@ jobs:
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK_PATH" || { echo "::error::Debug APK not found at $APK_PATH"; exit 1; }
-          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          test -x "$APKSIGNER" || { echo "::error::apksigner not found in Android SDK build-tools"; exit 1; }
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-          echo "$VERIFY_OUT"
-          CERT_SHA256="$(echo "$VERIFY_OUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}')"
-          APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
-          APK_SIZE="$(du -h "$APK_PATH" | awk '{print $1}')"
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT" && test -d "$SDK_ROOT/build-tools" || {
+            echo "::error::Android SDK build-tools directory not found (ANDROID_SDK_ROOT/ANDROID_HOME unset)."
+            exit 1
+          }
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1 || true)"
+          test -n "$APKSIGNER" && test -x "$APKSIGNER" || {
+            echo "::error::Executable apksigner not found under $SDK_ROOT/build-tools."
+            exit 1
+          }
+          echo "Using apksigner: $APKSIGNER"
+
+          # Debug verification: verifies cryptographic integrity for minSdk=24.
+          # Intentionally accepts valid Android Debug certificates (CN=Android Debug).
+          VERIFY_LOG="${RUNNER_TEMP}/apksigner-debug.log"
+          if ! "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 "$APK_PATH" > "$VERIFY_LOG" 2>&1; then
+            cat "$VERIFY_LOG"
+            echo "::error::Debug APK signature verification failed."
+            exit 1
+          fi
+          cat "$VERIFY_LOG"
+
+          # Parse certificate metadata directly from the log file (avoids pipefail/SIGPIPE with grep -m1).
+          SIGNER_DN="$(awk -F': ' 'tolower($0) ~ /signer #1 certificate dn/ { gsub(/\r/, "", $2); print $2; exit }' "$VERIFY_LOG" || true)"
+          CERT_SHA256="$(awk -F': ' 'tolower($0) ~ /signer #1 certificate sha-256 digest/ { gsub(/\r/, "", $2); print $2; exit }' "$VERIFY_LOG" || true)"
+          SIGNER_DN="${SIGNER_DN:-unknown}"
+          CERT_SHA256="${CERT_SHA256:-unknown}"
+
           mkdir -p debug-dist
           cp "$APK_PATH" debug-dist/AttendGate-debug.apk
           (cd debug-dist && sha256sum AttendGate-debug.apk > AttendGate-debug.apk.sha256)
+          APK_SHA256="$(awk '{print $1}' debug-dist/AttendGate-debug.apk.sha256 | tr -d '\r\n')"
+          APK_SIZE="$(du -h debug-dist/AttendGate-debug.apk | awk '{print $1}' | tr -d '\r\n')"
+
+          echo "Debug APK verified cleanly (Signer: $SIGNER_DN, Cert SHA-256: $CERT_SHA256)."
           {
-            echo "cert_sha256=$CERT_SHA256"
+            echo "signer_dn=$(printf '%s' "$SIGNER_DN" | tr -d '\r\n')"
+            echo "cert_sha256=$(printf '%s' "$CERT_SHA256" | tr -d '\r\n')"
             echo "apk_sha256=$APK_SHA256"
             echo "apk_size=$APK_SIZE"
           } >> "$GITHUB_OUTPUT"
@@ -128,6 +155,7 @@ jobs:
           path: |
             debug-dist/AttendGate-debug.apk
             debug-dist/AttendGate-debug.apk.sha256
+          if-no-files-found: error
           retention-days: 14
 
       - name: Write validation summary
@@ -259,26 +287,48 @@ jobs:
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH" || { echo "::error::Signed release APK not found at $APK_PATH"; exit 1; }
-          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          test -x "$APKSIGNER" || { echo "::error::apksigner not found in Android SDK build-tools"; exit 1; }
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-          echo "$VERIFY_OUT"
-          if echo "$VERIFY_OUT" | grep -q "CN=Android Debug"; then
-            echo "::error::Release APK appears to be signed with a debug certificate! Aborting release."
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT" && test -d "$SDK_ROOT/build-tools" || {
+            echo "::error::Android SDK build-tools directory not found (ANDROID_SDK_ROOT/ANDROID_HOME unset)."
+            exit 1
+          }
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1 || true)"
+          test -n "$APKSIGNER" && test -x "$APKSIGNER" || {
+            echo "::error::Executable apksigner not found under $SDK_ROOT/build-tools."
+            exit 1
+          }
+          echo "Using apksigner: $APKSIGNER"
+
+          # Production release verification: strictly enforces valid signature for minSdk=24
+          # and rejects any Android Debug certificate.
+          VERIFY_LOG="${RUNNER_TEMP}/apksigner-release.log"
+          if ! "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 "$APK_PATH" > "$VERIFY_LOG" 2>&1; then
+            cat "$VERIFY_LOG"
+            echo "::error::Production Release APK signature verification failed."
             exit 1
           fi
-          CERT_SHA256="$(echo "$VERIFY_OUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}')"
+          cat "$VERIFY_LOG"
+
+          if grep -qi "CN=Android Debug" "$VERIFY_LOG"; then
+            echo "::error::Release APK is signed with an Android Debug certificate! Aborting production release."
+            exit 1
+          fi
+
+          CERT_SHA256="$(awk -F': ' 'tolower($0) ~ /signer #1 certificate sha-256 digest/ { gsub(/\r/, "", $2); print $2; exit }' "$VERIFY_LOG" || true)"
+          CERT_SHA256="${CERT_SHA256:-unknown}"
+
           RELEASE_APK_NAME="AttendGate-v${VERSION_NAME}-release.apk"
           mkdir -p release-dist
           cp "$APK_PATH" "release-dist/${RELEASE_APK_NAME}"
           (cd release-dist && sha256sum "${RELEASE_APK_NAME}" > "${RELEASE_APK_NAME}.sha256")
-          APK_SHA256="$(awk '{print $1}' "release-dist/${RELEASE_APK_NAME}.sha256")"
-          APK_SIZE="$(du -h "release-dist/${RELEASE_APK_NAME}" | awk '{print $1}')"
+          APK_SHA256="$(awk '{print $1}' "release-dist/${RELEASE_APK_NAME}.sha256" | tr -d '\r\n')"
+          APK_SIZE="$(du -h "release-dist/${RELEASE_APK_NAME}" | awk '{print $1}' | tr -d '\r\n')"
           {
             echo "apk_name=$RELEASE_APK_NAME"
             echo "apk_sha256=$APK_SHA256"
             echo "apk_size=$APK_SIZE"
-            echo "cert_sha256=$CERT_SHA256"
+            echo "cert_sha256=$(printf '%s' "$CERT_SHA256" | tr -d '\r\n')"
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload Signed Release APK artifact
@@ -288,6 +338,7 @@ jobs:
           path: |
             release-dist/${{ steps.verify_release.outputs.apk_name }}
             release-dist/${{ steps.verify_release.outputs.apk_name }}.sha256
+          if-no-files-found: error
           retention-days: 90
 
       - name: Publish GitHub Release
