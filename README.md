@@ -1,6 +1,13 @@
 # AttendGate — Offline Biometric Face & Multi-Modal Attendance Terminal
 
+[![Repository](https://img.shields.io/badge/GitHub-tufaful%2FAttendGate-181717?logo=github)](https://github.com/tufaful/AttendGate)
+[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(API%2024%2B)-3DDC84?logo=android&logoColor=white)](https://github.com/tufaful/AttendGate)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://github.com/tufaful/AttendGate)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/tufaful/AttendGate/blob/main/LICENSE)
+
 AttendGate transforms any Android tablet or phone into a secure, **100% offline-first biometric attendance terminal**. Built with Kotlin, Jetpack Compose (Material 3), CameraX, Google ML Kit, TensorFlow Lite, and Room SQLite, it operates reliably in offices, factories, schools, and remote sites with zero cloud dependencies, zero API keys, and full data ownership on-device.
+
+**Official Repository:** [https://github.com/tufaful/AttendGate](https://github.com/tufaful/AttendGate)
 
 ---
 
@@ -164,9 +171,13 @@ app/src/main/
 - **Android Device or Emulator** running **Android 7.0 (API 24)** or higher (physical device recommended for live camera, liveness, and USB OTG fingerprint testing)
 - **No external API keys or backend setup required** — the app operates 100% offline.
 
-### Build Commands
+### Clone & Build
 
 ```bash
+# Clone the repository
+git clone https://github.com/tufaful/AttendGate.git
+cd AttendGate
+
 # Build debug APK
 ./gradlew assembleDebug
 
@@ -187,6 +198,14 @@ Running `./gradlew :app:testDebugUnitTest` verifies:
 
 ---
 
+## Contributing & Support
+
+- **Source Code:** [github.com/tufaful/AttendGate](https://github.com/tufaful/AttendGate)
+- **Bug Reports & Feature Requests:** [Open an Issue](https://github.com/tufaful/AttendGate/issues)
+- **Pull Requests:** Fork the repository, create a feature branch, ensure `./gradlew :app:testDebugUnitTest` passes, and submit a PR at [github.com/tufaful/AttendGate/pulls](https://github.com/tufaful/AttendGate/pulls).
+
+---
+
 ## License
 
-This project is licensed under the MIT License.
+This project is licensed under the MIT License. See the [repository](https://github.com/tufaful/AttendGate) for details.
