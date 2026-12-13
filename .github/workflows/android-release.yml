@@ -93,6 +93,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Run release vital lint check
+        id: lint_vital
+        shell: bash
+        run: ./gradlew :app:lintVitalRelease --stacktrace
+
       - name: Build Debug APK
         id: build_debug
         shell: bash
@@ -129,8 +134,11 @@ jobs:
           cat "$VERIFY_LOG"
 
           # Parse certificate metadata directly from the log file (avoids pipefail/SIGPIPE with grep -m1).
-          SIGNER_DN="$(awk -F': ' 'tolower($0) ~ /signer #1 certificate dn/ { gsub(/\r/, "", $2); print $2; exit }' "$VERIFY_LOG" || true)"
-          CERT_SHA256="$(awk -F': ' 'tolower($0) ~ /signer #1 certificate sha-256 digest/ { gsub(/\r/, "", $2); print $2; exit }' "$VERIFY_LOG" || true)"
+          SIGNER_DN="$(awk 'tolower($0) ~ /certificate dn:/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/\r/, ""); print; exit }' "$VERIFY_LOG" || true)"
+          CERT_SHA256="$(awk 'tolower($0) ~ /sha-256 digest:/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/\r/, ""); print; exit }' "$VERIFY_LOG" || true)"
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256="$(keytool -printcert -jarfile "$APK_PATH" 2>/dev/null | awk '/SHA256:/ { gsub(/\r/, "", $2); print $2; exit }' || true)"
+          fi
           SIGNER_DN="${SIGNER_DN:-unknown}"
           CERT_SHA256="${CERT_SHA256:-unknown}"
 
@@ -168,6 +176,7 @@ jobs:
             echo "| Check | Outcome |"
             echo "| :--- | :--- |"
             echo "| Unit & Robolectric Tests | \`${{ steps.unit_tests.outcome }}\` |"
+            echo "| Release Vital Lint | \`${{ steps.lint_vital.outcome }}\` |"
             echo "| Debug APK Build | \`${{ steps.build_debug.outcome }}\` |"
             echo "| Debug APK Signature Verify | \`${{ steps.verify_debug.outcome }}\` |"
             if [ -n "${{ steps.verify_debug.outputs.apk_size }}" ]; then
@@ -315,7 +324,10 @@ jobs:
             exit 1
           fi
 
-          CERT_SHA256="$(awk -F': ' 'tolower($0) ~ /signer #1 certificate sha-256 digest/ { gsub(/\r/, "", $2); print $2; exit }' "$VERIFY_LOG" || true)"
+          CERT_SHA256="$(awk 'tolower($0) ~ /sha-256 digest:/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/\r/, ""); print; exit }' "$VERIFY_LOG" || true)"
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256="$(keytool -printcert -jarfile "$APK_PATH" 2>/dev/null | awk '/SHA256:/ { gsub(/\r/, "", $2); print $2; exit }' || true)"
+          fi
           CERT_SHA256="${CERT_SHA256:-unknown}"
 
           RELEASE_APK_NAME="AttendGate-v${VERSION_NAME}-release.apk"

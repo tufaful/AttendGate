@@ -8,13 +8,10 @@
     <string name="cd_employee_photo">কর্মচারীর ছবি</string>
     <string name="cd_camera_preview">লাইভ সামনের ক্যামেরা প্রিভিউ</string>
     <string name="cd_qr_code">কর্মচারীর হাজিরা QR কোড</string>
-    <string name="cd_sync_now">এখনই সিঙ্ক করুন</string>
     <string name="cd_toggle_camera">ক্যামেরা পরিবর্তন করুন</string>
 
     <!-- Statuses -->
-    <string name="status_online">অনলাইন</string>
-    <string name="status_offline">অফলাইন</string>
-    <string name="status_sync_pending">%1$dটি বাকি</string>
+    <string name="status_local_db">লোকাল ডাটাবেস</string>
     <string name="status_kiosk_active">কিয়স্ক লক</string>
 
     <!-- Terminal States -->
@@ -38,8 +35,6 @@
     <string name="state_unknown_face">মুখ পরিচিত নয়</string>
     <string name="state_liveness_failed">লাইভনেস ব্যর্থ</string>
     <string name="state_duplicate_punch">ডুপ্লিকেট পাঞ্চ</string>
-    <string name="state_offline_mode">অফলাইন মোড</string>
-    <string name="state_sync_pending">সিঙ্ক অপেক্ষমাণ</string>
     <string name="state_device_error">ডিভাইস ত্রুটি</string>
 
     <!-- Failure Messages -->
@@ -55,7 +50,6 @@
     <string name="err_model_unavailable">ফেস রিকগনিশন মডেল ইনস্টল নেই। পিন, QR বা অ্যাডমিন অনুমোদন ব্যবহার করুন, অথবা অ্যাডমিন › সেটিংস থেকে বৈধ TFLite মডেল যোগ করুন।</string>
     <string name="err_duplicate_punch">হাজিরা ইতিমধ্যে রেকর্ড করা হয়েছে।</string>
     <string name="err_camera_permission">ফেস ও QR যাচাইয়ের জন্য ক্যামেরার অনুমতি প্রয়োজন।</string>
-    <string name="err_offline_biometric_blocked">টার্মিনাল নীতি অনুযায়ী অফলাইন বায়োমেট্রিক বন্ধ আছে। অ্যাডমিন অনুমোদন ব্যবহার করুন।</string>
     <string name="grant_camera_permission">ক্যামেরা চালু করুন</string>
 
     <!-- Actions & Fallbacks -->
@@ -74,7 +68,7 @@
     <string name="stat_present">উপস্থিত</string>
     <string name="stat_punches">পাঞ্চ</string>
     <string name="stat_late">বিলম্ব</string>
-    <string name="stat_queued">অপেক্ষমাণ</string>
+    <string name="stat_enrolled">নিবন্ধিত</string>
     <string name="last_punch_label">সর্বশেষ নিশ্চিত হাজিরা</string>
     <string name="no_punches_today">আজ কোনো হাজিরা রেকর্ড হয়নি</string>
 
@@ -84,8 +78,5 @@
     <string name="punch_break_out">বিরতি শুরু</string>
     <string name="punch_break_in">বিরতি শেষ</string>
     <string name="returning_ready">%1$d সেকেন্ডে প্রস্তুত স্ক্রিনে ফিরবে</string>
-    <string name="sync_status_synced">সার্ভারে নিশ্চিত</string>
-    <string name="sync_status_pending">সিঙ্ক বাকি (অফলাইন)</string>
-    <string name="sync_status_failed">সিঙ্ক ব্যর্থ (কিউতে আছে)</string>
-    <string name="sync_status_conflict">দ্বন্দ্ব চিহ্নিত</string>
+    <string name="status_saved_locally">লোকালি সংরক্ষিত</string>
 </resources>
