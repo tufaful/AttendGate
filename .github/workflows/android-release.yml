@@ -41,8 +41,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -q 'applicationId = "com.aistudio.attendgate.r7k4mx.ughxnx"' app/build.gradle.kts || {
-            echo "::error::applicationId mismatch! Must preserve com.aistudio.attendgate.r7k4mx.ughxnx."
+          grep -q 'applicationId = "com.tufaful.attendgate"' app/build.gradle.kts || {
+            echo "::error::applicationId mismatch! Must preserve com.tufaful.attendgate."
             exit 1
           }
           grep -q 'namespace = "com.example"' app/build.gradle.kts || {
@@ -366,7 +366,7 @@ jobs:
           body: |
             ## AttendGate v${{ steps.version.outputs.version_name }}
 
-            - **Application ID:** `com.aistudio.attendgate.r7k4mx.ughxnx`
+            - **Application ID:** `com.tufaful.attendgate`
             - **Version Name:** `${{ steps.version.outputs.version_name }}`
             - **Version Code:** `${{ steps.version.outputs.version_code }}`
             - **Minimum Android SDK:** API 24 (Android 7.0)
