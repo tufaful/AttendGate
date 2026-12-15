@@ -23,3 +23,14 @@ debug.keystore
 *.pfx
 my-upload-key.jks
 !debug.keystore.base64
+
+# Build and runtime outputs
+.build-outputs/
+release-dist/
+debug-dist/
+*.apk
+*.aab
+*.ap_
+*.hprof
+*.log
+.aistudio/

@@ -9,7 +9,7 @@
 [![Android API 24+](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tufaful/AttendGate)
 [![Kotlin 2.4](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Offline First](https://img.shields.io/badge/Storage-100%25%20Offline%20Room-06B6D4?style=for-the-badge)](https://github.com/tufaful/AttendGate)
-[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](https://github.com/tufaful/AttendGate/blob/main/LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-F59E0B?style=for-the-badge)](https://github.com/tufaful/AttendGate/blob/main/LICENSE)
 
 Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **on-device FaceNet 512 recognition**, **anti-spoofing liveness**, **USB OTG fingerprint & rotating QR fallbacks**, **full-screen dark-glow punch confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
 
@@ -198,6 +198,7 @@ The workflow in `.github/workflows/android-release.yml` handles continuous verif
 
 ## Contributing & License
 
+- **Author & Maintainer:** **Tufaful Ambia** ([github.com/tufaful](https://github.com/tufaful))
 - **Issues & Feature Requests:** [github.com/tufaful/AttendGate/issues](https://github.com/tufaful/AttendGate/issues)
 - **Pull Requests:** Fork the repo, create a branch, verify `./gradlew :app:lintVitalRelease :app:testDebugUnitTest` passes, and open a PR at [github.com/tufaful/AttendGate/pulls](https://github.com/tufaful/AttendGate/pulls).
-- **License:** Distributed under the **MIT License**. See [LICENSE](https://github.com/tufaful/AttendGate/blob/main/LICENSE) for details.
+- **License:** Copyright &copy; 2026 **Tufaful Ambia**. Licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file for details.
