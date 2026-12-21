@@ -193,7 +193,7 @@ The workflow in `.github/workflows/android-release.yml` handles continuous verif
 - **Production Release Tags (`vMAJOR.MINOR.PATCH`):** Publishing a GitHub Release with a semantic tag (e.g., `v1.0.2`) automatically resolves `versionName`/`versionCode`, decodes the production signing keystore from repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, alias `upload`), builds `:app:assembleRelease`, verifies the non-debug production signature via `apksigner`, generates a SHA-256 digest, and attaches `AttendGate-vX.Y.Z-release.apk` and `.sha256` to the GitHub Release.
 
 ### Test Coverage Highlights
-`./gradlew :app:testDebugUnitTest` executes **9 test suites (58 passing tests)** covering `AttendanceStateMachineTest`, `BiometricAndSecurityTest` (including persistent PIN lockout and bounded streaming guards), `ContinuousFaceSessionTrackerTest`, `StandbyMotionWakeTest`, `MasterBackupTest`, `PunchModeAndErpExportTest`, `VoiceFeedbackTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`.
+`./gradlew :app:testDebugUnitTest` executes **9 test suites (59 passing tests)** covering `AttendanceStateMachineTest`, `BiometricAndSecurityTest` (including persistent PIN lockout and bounded streaming guards), `ContinuousFaceSessionTrackerTest`, `StandbyMotionWakeTest`, `MasterBackupTest`, `PunchModeAndErpExportTest`, `VoiceFeedbackTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`.
 
 ---
 

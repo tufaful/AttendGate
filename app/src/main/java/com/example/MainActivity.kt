@@ -125,10 +125,14 @@ class MainActivity : ComponentActivity() {
                                 employee = employee,
                                 adminViewModel = adminViewModel,
                                 embeddingEngine = container.faceEmbeddingEngine,
-                                onBack = { navController.popBackStack() }
+                                onBack = {
+                                    navController.popBackStack(AppRoutes.FACE_ENROLLMENT, inclusive = true)
+                                }
                             )
                         } else {
-                            LaunchedEffect(Unit) { navController.popBackStack() }
+                            LaunchedEffect(Unit) {
+                                navController.popBackStack(AppRoutes.FACE_ENROLLMENT, inclusive = true)
+                            }
                         }
                     }
                 }

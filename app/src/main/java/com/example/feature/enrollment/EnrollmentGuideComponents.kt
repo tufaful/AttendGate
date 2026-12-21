@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +49,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +64,7 @@ import com.example.core.biometric.QualityIssue
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.toBengaliDigits
+import kotlin.math.abs
 import kotlin.math.min
 
 enum class EnrollmentLiveTone {
@@ -67,13 +73,75 @@ enum class EnrollmentLiveTone {
     LOCKED
 }
 
+enum class EnrollmentPoseTarget {
+    STRAIGHT,
+    SLIGHT_LEFT,
+    SLIGHT_RIGHT
+}
+
+sealed interface PoseGateResult {
+    data object Matched : PoseGateResult
+    data class Adjust(val hintEn: String, val hintBn: String) : PoseGateResult
+}
+
+object EnrollmentPoseValidator {
+    fun evaluate(
+        target: EnrollmentPoseTarget,
+        headYawY: Float,
+        headPitchX: Float,
+        headRollZ: Float,
+        isFrontCamera: Boolean
+    ): PoseGateResult {
+        val screenYaw = if (isFrontCamera) headYawY else -headYawY
+        return when (target) {
+            EnrollmentPoseTarget.STRAIGHT -> when {
+                abs(headYawY) > 5.5f -> PoseGateResult.Adjust(
+                    hintEn = "Look straight ahead into the center",
+                    hintBn = "মাঝখানে সরাসরি সোজা তাকান"
+                )
+                abs(headPitchX) > 9.0f -> PoseGateResult.Adjust(
+                    hintEn = "Keep your chin level (don't tilt up or down)",
+                    hintBn = "মুখ ওপরে বা নিচে না হেলিয়ে সোজা রাখুন"
+                )
+                abs(headRollZ) > 8.5f -> PoseGateResult.Adjust(
+                    hintEn = "Keep your head upright and level",
+                    hintBn = "মাথা সোজা ও সমান্তরাল রাখুন"
+                )
+                else -> PoseGateResult.Matched
+            }
+            EnrollmentPoseTarget.SLIGHT_LEFT -> when {
+                screenYaw < 5.0f -> PoseGateResult.Adjust(
+                    hintEn = if (screenYaw < -2.0f) "Turn the other way — slightly LEFT" else "Turn face slightly LEFT (5°–18°)",
+                    hintBn = if (screenYaw < -2.0f) "উল্টো দিক নয় — মুখ সামান্য বামে ঘোরান" else "মুখ আরেকটু বামে ঘোরান"
+                )
+                screenYaw > 19.5f -> PoseGateResult.Adjust(
+                    hintEn = "Turned too far left — ease back slightly",
+                    hintBn = "বেশি বামে ঘুরে গেছে — সামান্য মাঝখানে আনুন"
+                )
+                else -> PoseGateResult.Matched
+            }
+            EnrollmentPoseTarget.SLIGHT_RIGHT -> when {
+                screenYaw > -5.0f -> PoseGateResult.Adjust(
+                    hintEn = if (screenYaw > 2.0f) "Turn the other way — slightly RIGHT" else "Turn face slightly RIGHT (5°–18°)",
+                    hintBn = if (screenYaw > 2.0f) "উল্টো দিক নয় — মুখ সামান্য ডানে ঘোরান" else "মুখ আরেকটু ডানে ঘোরান"
+                )
+                screenYaw < -19.5f -> PoseGateResult.Adjust(
+                    hintEn = "Turned too far right — ease back slightly",
+                    hintBn = "বেশি ডানে ঘুরে গেছে — সামান্য মাঝখানে আনুন"
+                )
+                else -> PoseGateResult.Matched
+            }
+        }
+    }
+}
+
 data class EnrollmentStepPrompt(
     val stepNumber: Int,
     val shortLabelEn: String,
     val shortLabelBn: String,
     val titleEn: String,
     val titleBn: String,
-    val requiresSubtleTurn: Boolean = false
+    val poseTarget: EnrollmentPoseTarget
 )
 
 val ENROLLMENT_STEP_PROMPTS = listOf(
@@ -82,7 +150,8 @@ val ENROLLMENT_STEP_PROMPTS = listOf(
         shortLabelEn = "Front",
         shortLabelBn = "সামনে",
         titleEn = "Look straight into the guide frame",
-        titleBn = "ফ্রেমের মাঝখানে সোজা তাকান"
+        titleBn = "ফ্রেমের মাঝখানে সোজা তাকান",
+        poseTarget = EnrollmentPoseTarget.STRAIGHT
     ),
     EnrollmentStepPrompt(
         stepNumber = 2,
@@ -90,7 +159,7 @@ val ENROLLMENT_STEP_PROMPTS = listOf(
         shortLabelBn = "বামে",
         titleEn = "Turn face slightly left",
         titleBn = "মুখ সামান্য বামে ঘোরান",
-        requiresSubtleTurn = true
+        poseTarget = EnrollmentPoseTarget.SLIGHT_LEFT
     ),
     EnrollmentStepPrompt(
         stepNumber = 3,
@@ -98,14 +167,15 @@ val ENROLLMENT_STEP_PROMPTS = listOf(
         shortLabelBn = "ডানে",
         titleEn = "Turn face slightly right",
         titleBn = "মুখ সামান্য ডানে ঘোরান",
-        requiresSubtleTurn = true
+        poseTarget = EnrollmentPoseTarget.SLIGHT_RIGHT
     ),
     EnrollmentStepPrompt(
         stepNumber = 4,
         shortLabelEn = "Final",
         shortLabelBn = "চূড়ান্ত",
         titleEn = "Look straight — final verification",
-        titleBn = "সোজা তাকান — চূড়ান্ত নমুনা"
+        titleBn = "সোজা তাকান — চূড়ান্ত নমুনা",
+        poseTarget = EnrollmentPoseTarget.STRAIGHT
     )
 )
 
@@ -117,7 +187,7 @@ fun enrollmentQualityMessage(issue: QualityIssue?, isBengali: Boolean): String {
         QualityIssue.TOO_FAR -> if (isBengali) "ক্যামেরার আরও কাছে আসুন" else "Move closer to the camera"
         QualityIssue.TOO_CLOSE -> if (isBengali) "সামান্য পিছনে যান" else "Move slightly farther back"
         QualityIssue.OFF_CENTER -> if (isBengali) "মুখ ডিম্বাকৃতি ফ্রেমের মাঝখানে আনুন" else "Center your face inside the oval guide"
-        QualityIssue.BAD_POSE -> if (isBengali) "মুখ সোজা ও স্থির রাখুন" else "Keep your head level and facing forward"
+        QualityIssue.BAD_POSE -> if (isBengali) "মুখ বেশি ঘুরে গেছে — ফ্রেমের মধ্যে রাখুন" else "Head turned too far — keep within frame"
         QualityIssue.LOW_LIGHT -> if (isBengali) "আলো কম — মুখের দিকে আলো বাড়ান" else "Low light — improve facial lighting"
         QualityIssue.OVEREXPOSED -> if (isBengali) "অতিরিক্ত আলো — তীব্র আলো কমান" else "Too bright — reduce direct glare"
         QualityIssue.BLURRY -> if (isBengali) "ছবি ঝাপসা — নড়াচড়া থামান" else "Image blurry — hold steady"
@@ -127,9 +197,11 @@ fun enrollmentQualityMessage(issue: QualityIssue?, isBengali: Boolean): String {
 @Composable
 fun EnrollmentSamplePreviewStrip(
     thumbnails: List<Bitmap?>,
-    capturedCount: Int,
+    activeSlotIndex: Int?,
     capturing: Boolean,
+    retakeEnabled: Boolean,
     language: AppLanguage,
+    onRetakeSlot: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isBengali = language == AppLanguage.BENGALI
@@ -143,101 +215,175 @@ fun EnrollmentSamplePreviewStrip(
             .fillMaxWidth()
             .testTag("enrollment_sample_preview_strip")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ENROLLMENT_STEP_PROMPTS.forEachIndexed { index, prompt ->
-                val thumb = thumbnails.getOrNull(index)
-                val lockedThumb = if (index < capturedCount && thumb != null && !thumb.isRecycled) thumb else null
-                val isLocked = lockedThumb != null
-                val isActive = capturing && index == capturedCount
-                val borderColor = when {
-                    isLocked -> statusColors.verified
-                    isActive -> MaterialTheme.colorScheme.primary
-                    else -> statusColors.border
-                }
-                val labelColor = when {
-                    isLocked -> statusColors.verified
-                    isActive -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ENROLLMENT_STEP_PROMPTS.forEachIndexed { index, prompt ->
+                    val thumb = thumbnails.getOrNull(index)
+                    val lockedThumb = if (thumb != null && !thumb.isRecycled) thumb else null
+                    val isLocked = lockedThumb != null
+                    val isActive = capturing && index == activeSlotIndex
+                    val canTapRetake = retakeEnabled && isLocked && !isActive
+                    val borderColor = when {
+                        isActive -> MaterialTheme.colorScheme.primary
+                        isLocked -> statusColors.verified
+                        else -> statusColors.border
+                    }
+                    val labelColor = when {
+                        isActive -> MaterialTheme.colorScheme.primary
+                        isLocked -> statusColors.verified
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            .then(
+                                if (canTapRetake) {
+                                    Modifier.clickable { onRetakeSlot(index) }
+                                } else {
+                                    Modifier
+                                }
                             )
-                            .border(
-                                width = if (isLocked || isActive) 2.dp else 1.dp,
-                                color = borderColor,
-                                shape = RoundedCornerShape(12.dp)
-                            ),
-                        contentAlignment = Alignment.Center
+                            .testTag("enrollment_slot_$index"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        if (lockedThumb != null) {
-                            Image(
-                                bitmap = lockedThumb.asImageBitmap(),
-                                contentDescription = if (isBengali) prompt.shortLabelBn else prompt.shortLabelEn,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xCC06110C)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = statusColors.verified,
-                                    modifier = Modifier.size(15.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                 )
-                            }
-                        } else {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Face,
-                                    contentDescription = null,
-                                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                                    modifier = Modifier.size(20.dp)
+                                .border(
+                                    width = if (isLocked || isActive) 2.dp else 1.dp,
+                                    color = borderColor,
+                                    shape = RoundedCornerShape(12.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (lockedThumb != null) {
+                                Image(
+                                    bitmap = lockedThumb.asImageBitmap(),
+                                    contentDescription = if (isBengali) prompt.shortLabelBn else prompt.shortLabelEn,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                Text(
-                                    text = if (isBengali) toBengaliDigits(prompt.stepNumber.toString()) else prompt.stepNumber.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = labelColor,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                if (isActive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0x8807101E)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xCC06110C)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = null,
+                                            tint = statusColors.verified,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    if (canTapRetake) {
+                                        Surface(
+                                            color = Color(0xCC0B1322),
+                                            shape = RoundedCornerShape(100.dp),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Refresh,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = if (isBengali) "আবার" else "Retake",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Face,
+                                        contentDescription = null,
+                                        tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = if (isBengali) toBengaliDigits(prompt.stepNumber.toString()) else prompt.stepNumber.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = labelColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
+                        Text(
+                            text = if (isBengali) prompt.shortLabelBn else prompt.shortLabelEn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = labelColor,
+                            fontWeight = if (isLocked || isActive) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
                     }
-                    Text(
-                        text = if (isBengali) prompt.shortLabelBn else prompt.shortLabelEn,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = labelColor,
-                        fontWeight = if (isLocked || isActive) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
                 }
+            }
+
+            if (retakeEnabled && thumbnails.any { it != null && !it.isRecycled }) {
+                Text(
+                    text = if (isBengali) {
+                        "যেকোনো থাম্বনেইলে ট্যাপ করে শুধু ওই দিকের ছবি পুনরায় নিতে পারবেন।"
+                    } else {
+                        "Tap any captured thumbnail to retake that specific angle."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -245,8 +391,9 @@ fun EnrollmentSamplePreviewStrip(
 
 @Composable
 fun EnrollmentReticleOverlay(
-    capturedCount: Int,
-    totalSamples: Int,
+    filledSlots: List<Boolean>,
+    activeSlotIndex: Int?,
+    activePoseTarget: EnrollmentPoseTarget?,
     liveTone: EnrollmentLiveTone,
     detectedBox: RectF?,
     modifier: Modifier = Modifier
@@ -305,15 +452,15 @@ fun EnrollmentReticleOverlay(
             style = Stroke(width = 2.dp.toPx())
         )
 
+        val totalSegments = filledSlots.size.coerceAtLeast(1)
         val segmentGapDeg = 12f
-        val totalSegments = totalSamples.coerceAtLeast(1)
         val segmentSweep = (360f / totalSegments) - segmentGapDeg
         val ringStroke = 5.dp.toPx()
         for (index in 0 until totalSegments) {
             val startAngle = -90f + index * (360f / totalSegments) + (segmentGapDeg * 0.5f)
             val color = when {
-                index < capturedCount -> statusColors.verified
-                index == capturedCount -> activeColor.copy(alpha = pulseAlpha)
+                index == activeSlotIndex -> activeColor.copy(alpha = pulseAlpha)
+                filledSlots[index] -> statusColors.verified
                 else -> Color.White.copy(alpha = 0.24f)
             }
             drawArc(
@@ -324,6 +471,25 @@ fun EnrollmentReticleOverlay(
                 topLeft = Offset(ovalLeft, ovalTop),
                 size = Size(ovalWidth, ovalHeight),
                 style = Stroke(width = ringStroke, cap = StrokeCap.Round)
+            )
+        }
+
+        // Directional chevron cue when user needs to turn slightly left or right
+        if (activePoseTarget == EnrollmentPoseTarget.SLIGHT_LEFT || activePoseTarget == EnrollmentPoseTarget.SLIGHT_RIGHT) {
+            val isLeft = activePoseTarget == EnrollmentPoseTarget.SLIGHT_LEFT
+            val cy = ovalTop + ovalHeight * 0.5f
+            val tipX = if (isLeft) (ovalLeft - 14.dp.toPx()).coerceAtLeast(12f) else (ovalLeft + ovalWidth + 14.dp.toPx()).coerceAtMost(w - 12f)
+            val tailOffset = if (isLeft) 11.dp.toPx() else -11.dp.toPx()
+            val arrowHalfH = 14.dp.toPx()
+            val path = Path().apply {
+                moveTo(tipX + tailOffset, cy - arrowHalfH)
+                lineTo(tipX, cy)
+                lineTo(tipX + tailOffset, cy + arrowHalfH)
+            }
+            drawPath(
+                path = path,
+                color = activeColor.copy(alpha = pulseAlpha),
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
 
@@ -369,7 +535,7 @@ fun EnrollmentQualityPills(
         QualityIssue.TOO_FAR -> if (isBengali) "কাছে আসুন" else "Closer"
         QualityIssue.TOO_CLOSE -> if (isBengali) "পিছনে যান" else "Step Back"
         QualityIssue.OFF_CENTER -> if (isBengali) "মাঝখানে আনুন" else "Center Face"
-        QualityIssue.BAD_POSE -> if (isBengali) "সোজা তাকান" else "Look Straight"
+        QualityIssue.BAD_POSE -> if (isBengali) "ফ্রেমে রাখুন" else "Face Frame"
         QualityIssue.BLURRY -> if (isBengali) "স্থির থাকুন" else "Hold Steady"
         QualityIssue.MULTIPLE_FACES -> if (isBengali) "একাধিক মুখ" else "1 Face Only"
         QualityIssue.NO_FACE -> if (isBengali) "মুখ খুঁজছে…" else "Detecting…"
@@ -443,18 +609,25 @@ private fun QualityStatusChip(
 
 @Composable
 fun EnrollmentStepDotsBar(
-    capturedCount: Int,
-    totalSamples: Int,
+    filledSlots: List<Boolean>,
+    activeSlotIndex: Int?,
+    isReviewing: Boolean,
     language: AppLanguage,
     modifier: Modifier = Modifier
 ) {
     val isBengali = language == AppLanguage.BENGALI
     val statusColors = LocalTerminalStatusColors.current
-    val stepIndex = (capturedCount + 1).coerceAtMost(totalSamples)
-    val stepCountText = if (isBengali) {
-        "ধাপ ${toBengaliDigits(stepIndex.toString())}/${toBengaliDigits(totalSamples.toString())}"
+    val totalSamples = filledSlots.size.coerceAtLeast(1)
+    val stepText = if (isReviewing) {
+        if (isBengali) "সব ${toBengaliDigits(totalSamples.toString())}/${toBengaliDigits(totalSamples.toString())} নমুনা প্রস্তুত"
+        else "All $totalSamples/$totalSamples samples ready"
     } else {
-        "Step $stepIndex/$totalSamples"
+        val currentStepNum = (activeSlotIndex ?: filledSlots.count { it }).coerceIn(0, totalSamples - 1) + 1
+        if (isBengali) {
+            "ধাপ ${toBengaliDigits(currentStepNum.toString())}/${toBengaliDigits(totalSamples.toString())}"
+        } else {
+            "Step $currentStepNum/$totalSamples"
+        }
     }
 
     Row(
@@ -465,21 +638,20 @@ fun EnrollmentStepDotsBar(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = stepCountText,
+            text = stepText,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (isReviewing) statusColors.verified else MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            for (idx in 0 until totalSamples) {
-                val filled = idx < capturedCount
-                val current = idx == capturedCount
+            filledSlots.forEachIndexed { idx, filled ->
+                val current = idx == activeSlotIndex
                 val dotColor = when {
-                    filled -> statusColors.verified
                     current -> MaterialTheme.colorScheme.primary
+                    filled -> statusColors.verified
                     else -> statusColors.border
                 }
                 Box(

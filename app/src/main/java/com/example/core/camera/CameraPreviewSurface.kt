@@ -28,7 +28,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
@@ -54,6 +56,17 @@ fun CameraPreviewSurface(
         }
     }
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val safeAnalysisExecutor = remember(executor) {
+        Executor { command ->
+            if (!executor.isShutdown) {
+                try {
+                    executor.execute(command)
+                } catch (_: RejectedExecutionException) {
+                    // Ignore late CameraX callback arriving while ImageAnalysis is unbinding.
+                }
+            }
+        }
+    }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var currentExposureIdx by remember { mutableIntStateOf(0) }
     var lastExposureAdjustMs by remember { mutableLongStateOf(0L) }
@@ -62,6 +75,7 @@ fun CameraPreviewSurface(
     DisposableEffect(lifecycleOwner, useFrontCamera, analyzer) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var cameraProvider: ProcessCameraProvider? = null
+        var boundImageAnalysis: ImageAnalysis? = null
         var isDisposed = false
         val listener = Runnable {
             if (isDisposed) return@Runnable
@@ -97,9 +111,11 @@ fun CameraPreviewSurface(
                         .setResolutionSelector(resolutionSelector)
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
-                        .also { it.setAnalyzer(executor, analyzer) }
+                        .also { it.setAnalyzer(safeAnalysisExecutor, analyzer) }
+                    boundImageAnalysis = imageAnalysis
                     provider.bindToLifecycle(lifecycleOwner, desiredSelector, preview, imageAnalysis)
                 } else {
+                    boundImageAnalysis = null
                     provider.bindToLifecycle(lifecycleOwner, desiredSelector, preview)
                 }
                 boundCamera = camera
@@ -116,6 +132,8 @@ fun CameraPreviewSurface(
         onDispose {
             isDisposed = true
             boundCamera = null
+            runCatching { boundImageAnalysis?.clearAnalyzer() }
+            boundImageAnalysis = null
             runCatching { cameraProvider?.unbindAll() }
         }
     }

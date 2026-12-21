@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.biometric.EnrollmentConsistencyResult
 import com.example.core.biometric.QualityIssue
 import com.example.core.camera.CameraPreviewSurface
 import com.example.core.camera.FaceCameraAnalyzer
@@ -156,12 +157,15 @@ internal fun EnrollmentCameraViewport(
     useFrontCamera: Boolean,
     analyzer: FaceCameraAnalyzer?,
     capturing: Boolean,
+    isReviewing: Boolean,
+    activeSlotIndex: Int?,
+    activePoseTarget: EnrollmentPoseTarget?,
+    filledSlots: List<Boolean>,
+    saving: Boolean,
     observedSceneLuma: Float,
     liveDetectedBox: RectF?,
     adaptiveLighting: Boolean,
     lightBoostEnabled: Boolean,
-    sampleCountDisplay: Int,
-    requiredSamples: Int,
     sampleThumbnails: List<Bitmap?>,
     liveTone: EnrollmentLiveTone,
     lastQualityIssue: QualityIssue?,
@@ -170,18 +174,20 @@ internal fun EnrollmentCameraViewport(
     language: AppLanguage,
     onCameraError: (String) -> Unit,
     onToggleLightBoost: () -> Unit,
-    onSwitchCamera: () -> Unit
+    onSwitchCamera: () -> Unit,
+    onRetakeSlot: (Int) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val statusColors = LocalTerminalStatusColors.current
     val fillLightActive = lightBoostEnabled && useFrontCamera
     val hudEdgePadding = if (fillLightActive) 24.dp else 12.dp
-    val badgeText = if (capturing) {
-        strings.samplesCaptured(sampleCountDisplay, requiredSamples)
-    } else if (lastQualityIssue == null) {
-        if (isBengali) "লাইভ প্রিভিউ • প্রস্তুত" else "Live Preview • Ready"
-    } else {
-        if (isBengali) "লাইভ প্রিভিউ • মুখ ঠিক করুন" else "Live Preview • Align Face"
+    val filledCount = filledSlots.count { it }
+    val totalSamples = filledSlots.size
+    val badgeText = when {
+        isReviewing -> if (isBengali) "পর্যালোচনা: ${toBengaliDigits(filledCount.toString())}/${toBengaliDigits(totalSamples.toString())} নমুনা" else "Review: $filledCount/$totalSamples Samples"
+        capturing -> strings.samplesCaptured(filledCount, totalSamples)
+        lastQualityIssue == null -> if (isBengali) "লাইভ প্রিভিউ • প্রস্তুত" else "Live Preview • Ready"
+        else -> if (isBengali) "লাইভ প্রিভিউ • মুখ ঠিক করুন" else "Live Preview • Align Face"
     }
 
     Column(
@@ -199,7 +205,11 @@ internal fun EnrollmentCameraViewport(
             } else {
                 BorderStroke(
                     width = 2.dp,
-                    color = if (capturing) MaterialTheme.colorScheme.primary else statusColors.border
+                    color = when {
+                        isReviewing -> statusColors.verified
+                        capturing -> MaterialTheme.colorScheme.primary
+                        else -> statusColors.border
+                    }
                 )
             },
             modifier = Modifier
@@ -236,8 +246,9 @@ internal fun EnrollmentCameraViewport(
                         )
                 )
                 EnrollmentReticleOverlay(
-                    capturedCount = sampleCountDisplay,
-                    totalSamples = requiredSamples,
+                    filledSlots = filledSlots,
+                    activeSlotIndex = activeSlotIndex,
+                    activePoseTarget = activePoseTarget,
                     liveTone = liveTone,
                     detectedBox = liveDetectedBox,
                     modifier = Modifier.fillMaxSize()
@@ -264,7 +275,11 @@ internal fun EnrollmentCameraViewport(
                         color = Color(0xCC0B1322),
                         border = BorderStroke(
                             1.dp,
-                            if (capturing) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else statusColors.border
+                            when {
+                                isReviewing -> statusColors.verified.copy(alpha = 0.75f)
+                                capturing -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                else -> statusColors.border
+                            }
                         )
                     ) {
                         Text(
@@ -333,26 +348,104 @@ internal fun EnrollmentCameraViewport(
 
         EnrollmentSamplePreviewStrip(
             thumbnails = sampleThumbnails,
-            capturedCount = sampleCountDisplay,
+            activeSlotIndex = activeSlotIndex,
             capturing = capturing,
-            language = language
+            retakeEnabled = !saving,
+            language = language,
+            onRetakeSlot = onRetakeSlot
         )
         EnrollmentStepDotsBar(
-            capturedCount = sampleCountDisplay,
-            totalSamples = requiredSamples,
+            filledSlots = filledSlots,
+            activeSlotIndex = activeSlotIndex,
+            isReviewing = isReviewing,
             language = language
         )
         LinearProgressIndicator(
-            progress = { sampleCountDisplay.toFloat() / requiredSamples },
+            progress = { filledCount.toFloat() / totalSamples.coerceAtLeast(1) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
         )
-        EnrollmentQualityPills(
-            lastIssue = lastQualityIssue,
-            language = language
-        )
+        if (!isReviewing) {
+            EnrollmentQualityPills(
+                lastIssue = lastQualityIssue,
+                language = language
+            )
+        }
+    }
+}
+
+@Composable
+internal fun EnrollmentReviewSummaryCard(
+    consistencyResult: EnrollmentConsistencyResult?,
+    isBengali: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val statusColors = LocalTerminalStatusColors.current
+    val valid = consistencyResult as? EnrollmentConsistencyResult.Valid
+    val inconsistent = consistencyResult as? EnrollmentConsistencyResult.Inconsistent
+
+    val containerColor = if (valid != null) statusColors.verifiedContainer else statusColors.dangerContainer
+    val borderColor = if (valid != null) statusColors.verified else statusColors.danger
+    val iconColor = if (valid != null) statusColors.verified else statusColors.danger
+    val textColor = if (valid != null) statusColors.verifiedOnContainer else statusColors.dangerOnContainer
+
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("enrollment_review_summary_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (valid != null) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
+                contentDescription = null,
+                tint = iconColor
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = when {
+                        valid != null -> {
+                            val pct = (valid.meanSimilarity * 100).toInt()
+                            if (isBengali) "৪টি নমুনা যাচাই সম্পন্ন • সঙ্গতি: ${toBengaliDigits(pct.toString())}%"
+                            else "4 samples ready • Consistency: $pct%"
+                        }
+                        inconsistent != null -> {
+                            val pct = (inconsistent.minSimilarity * 100).toInt()
+                            if (isBengali) "সঙ্গতি কম (${toBengaliDigits(pct.toString())}%, প্রয়োজন ৬০%)"
+                            else "Low consistency ($pct%, need 60%)"
+                        }
+                        else -> if (isBengali) "নমুনা পর্যালোচনা" else "Reviewing Samples"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = when {
+                        valid != null -> if (isBengali) {
+                            "সবগুলো থাম্বনেইল ঠিক থাকলে নিচের 'নিশ্চিত ও সংরক্ষণ করুন' বাটনে চাপুন।"
+                        } else {
+                            "Inspect the 4 previews above, then tap Confirm & Save Template."
+                        }
+                        else -> if (isBengali) {
+                            "যেকোনো অস্পষ্ট বা ভিন্ন কোণের থাম্বনেইলে ট্যাপ করে আবার নিন অথবা 'সবগুলো আবার নিন' চাপুন।"
+                        } else {
+                            "Tap an inconsistent thumbnail above to retake it, or tap Retake All."
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = textColor
+                )
+            }
+        }
     }
 }
 

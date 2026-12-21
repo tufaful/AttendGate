@@ -25,8 +25,11 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * High-throughput CameraX analyzer invoking Google ML Kit Face Detection in ACCURATE mode with:
@@ -34,6 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   blur/luma measurement on a dedicated single-thread worker executor.
  * - Zero-allocation early exit for empty, multi-face, held-outcome, or geometrically invalid frames.
  * - Automatic low-light/backlight enhanced fallback detection when primary ML Kit sees no faces.
+ * - Deferred release of [detector] and [workerExecutor] until all in-flight tasks complete so rapid
+ *   teardown (such as enrollment completion or screen navigation) never throws RejectedExecutionException.
  */
 class FaceCameraAnalyzer(
     private val minIntervalMs: Long = 80L,
@@ -56,8 +61,18 @@ class FaceCameraAnalyzer(
             .build()
     )
     private val workerExecutor = Executors.newSingleThreadExecutor()
+    private val safeWorkerExecutor = Executor { command ->
+        if (finalized.get() || workerExecutor.isShutdown) return@Executor
+        try {
+            workerExecutor.execute(command)
+        } catch (_: RejectedExecutionException) {
+            // Safe ignore if teardown raced with a late GMS Task callback.
+        }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val busy = AtomicBoolean(false)
+    private val inFlightFrames = AtomicInteger(0)
+    private val finalized = AtomicBoolean(false)
 
     @Volatile
     private var released = false
@@ -86,98 +101,140 @@ class FaceCameraAnalyzer(
         val uprightWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
         val uprightHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
         val frameLuma = sampleYPlaneLuma(mediaImage)
-        val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
+        val inputImage = try {
+            InputImage.fromMediaImage(mediaImage, rotation)
+        } catch (_: Throwable) {
+            busy.set(false)
+            imageProxy.close()
+            return
+        }
 
+        inFlightFrames.incrementAndGet()
+        if (released) {
+            finishFrame(imageProxy)
+            return
+        }
         var handedOffToFallback = false
 
-        detector.process(inputImage)
-            .addOnSuccessListener(workerExecutor) { faces ->
-                if (released) return@addOnSuccessListener
-                val wallNow = System.currentTimeMillis()
-                if (faces.isEmpty() && adaptiveLightingEnabled && (frameLuma < 95f || frameLuma > 215f)) {
-                    val upright = runCatching {
-                        rotateUpright(imageProxy.toBitmap(), rotation)
-                    }.getOrNull()
-                    if (upright != null) {
-                        val boosted = runCatching {
-                            FaceLightingNormalizer.enhanceFrameForDetection(upright)
+        try {
+            detector.process(inputImage)
+                .addOnSuccessListener(safeWorkerExecutor) { faces ->
+                    if (released) return@addOnSuccessListener
+                    val wallNow = System.currentTimeMillis()
+                    if (faces.isEmpty() && adaptiveLightingEnabled && (frameLuma < 95f || frameLuma > 215f)) {
+                        val upright = runCatching {
+                            rotateUpright(imageProxy.toBitmap(), rotation)
                         }.getOrNull()
-                        if (boosted != null) {
-                            handedOffToFallback = true
-                            detector.process(InputImage.fromBitmap(boosted, 0))
-                                .addOnSuccessListener(workerExecutor) { fallbackFaces ->
-                                    if (released) {
-                                        upright.recycle()
-                                        return@addOnSuccessListener
-                                    }
-                                    lastProcessedMs = SystemClock.elapsedRealtime()
-                                    val fbWallNow = System.currentTimeMillis()
-                                    when {
-                                        fallbackFaces.isEmpty() -> {
+                        if (upright != null) {
+                            val boosted = runCatching {
+                                FaceLightingNormalizer.enhanceFrameForDetection(upright)
+                            }.getOrNull()
+                            if (boosted != null) {
+                                handedOffToFallback = true
+                                try {
+                                    detector.process(InputImage.fromBitmap(boosted, 0))
+                                        .addOnSuccessListener(safeWorkerExecutor) { fallbackFaces ->
+                                            if (released) {
+                                                upright.recycle()
+                                                return@addOnSuccessListener
+                                            }
+                                            lastProcessedMs = SystemClock.elapsedRealtime()
+                                            val fbWallNow = System.currentTimeMillis()
+                                            when {
+                                                fallbackFaces.isEmpty() -> {
+                                                    upright.recycle()
+                                                    emitEmptyFace(frameLuma, fbWallNow)
+                                                }
+                                                fallbackFaces.size > 1 -> {
+                                                    upright.recycle()
+                                                    emitMultipleFaces(fallbackFaces.size, frameLuma, fbWallNow)
+                                                }
+                                                else -> {
+                                                    processSingleFace(
+                                                        face = fallbackFaces.first(),
+                                                        imageProxy = null,
+                                                        preDecodedUpright = upright,
+                                                        rotation = rotation,
+                                                        uprightWidth = uprightWidth,
+                                                        uprightHeight = uprightHeight,
+                                                        fallbackFrameLuma = frameLuma,
+                                                        wallNow = fbWallNow
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .addOnFailureListener(safeWorkerExecutor) { err ->
                                             upright.recycle()
-                                            emitEmptyFace(frameLuma, fbWallNow)
+                                            if (!released) postError(err.message ?: "Face detection error")
                                         }
-                                        fallbackFaces.size > 1 -> {
-                                            upright.recycle()
-                                            emitMultipleFaces(fallbackFaces.size, frameLuma, fbWallNow)
+                                        .addOnCompleteListener(safeWorkerExecutor) {
+                                            if (boosted !== upright && !boosted.isRecycled) boosted.recycle()
+                                            finishFrame(imageProxy)
                                         }
-                                        else -> {
-                                            processSingleFace(
-                                                face = fallbackFaces.first(),
-                                                imageProxy = null,
-                                                preDecodedUpright = upright,
-                                                rotation = rotation,
-                                                uprightWidth = uprightWidth,
-                                                uprightHeight = uprightHeight,
-                                                fallbackFrameLuma = frameLuma,
-                                                wallNow = fbWallNow
-                                            )
-                                        }
-                                    }
-                                }
-                                .addOnFailureListener(workerExecutor) { err ->
-                                    upright.recycle()
+                                    return@addOnSuccessListener
+                                } catch (err: Throwable) {
+                                    handedOffToFallback = false
+                                    if (boosted !== upright && !boosted.isRecycled) boosted.recycle()
+                                    if (!upright.isRecycled) upright.recycle()
                                     if (!released) postError(err.message ?: "Face detection error")
                                 }
-                                .addOnCompleteListener(workerExecutor) {
-                                    boosted.recycle()
-                                    busy.set(false)
-                                    imageProxy.close()
-                                }
-                            return@addOnSuccessListener
-                        } else {
-                            upright.recycle()
+                            } else {
+                                upright.recycle()
+                            }
+                        }
+                    }
+
+                    lastProcessedMs = SystemClock.elapsedRealtime()
+                    when {
+                        faces.isEmpty() -> emitEmptyFace(frameLuma, wallNow)
+                        faces.size > 1 -> emitMultipleFaces(faces.size, frameLuma, wallNow)
+                        else -> {
+                            processSingleFace(
+                                face = faces.first(),
+                                imageProxy = imageProxy,
+                                preDecodedUpright = null,
+                                rotation = rotation,
+                                uprightWidth = uprightWidth,
+                                uprightHeight = uprightHeight,
+                                fallbackFrameLuma = frameLuma,
+                                wallNow = wallNow
+                            )
                         }
                     }
                 }
-
-                lastProcessedMs = SystemClock.elapsedRealtime()
-                when {
-                    faces.isEmpty() -> emitEmptyFace(frameLuma, wallNow)
-                    faces.size > 1 -> emitMultipleFaces(faces.size, frameLuma, wallNow)
-                    else -> {
-                        processSingleFace(
-                            face = faces.first(),
-                            imageProxy = imageProxy,
-                            preDecodedUpright = null,
-                            rotation = rotation,
-                            uprightWidth = uprightWidth,
-                            uprightHeight = uprightHeight,
-                            fallbackFrameLuma = frameLuma,
-                            wallNow = wallNow
-                        )
+                .addOnFailureListener(safeWorkerExecutor) { err ->
+                    if (!released) postError(err.message ?: "Face detection error")
+                }
+                .addOnCompleteListener(safeWorkerExecutor) {
+                    if (!handedOffToFallback) {
+                        finishFrame(imageProxy)
                     }
                 }
+        } catch (err: Throwable) {
+            if (!released) postError(err.message ?: "Face detection error")
+            finishFrame(imageProxy)
+        }
+    }
+
+    private fun finishFrame(imageProxy: ImageProxy) {
+        busy.set(false)
+        runCatching { imageProxy.close() }
+        if (inFlightFrames.decrementAndGet() <= 0 && released) {
+            scheduleFinalizeRelease()
+        }
+    }
+
+    private fun scheduleFinalizeRelease() {
+        if (!finalized.compareAndSet(false, true)) return
+        runCatching {
+            workerExecutor.execute {
+                runCatching { detector.close() }
+                workerExecutor.shutdown()
             }
-            .addOnFailureListener(workerExecutor) { err ->
-                if (!released) postError(err.message ?: "Face detection error")
-            }
-            .addOnCompleteListener(workerExecutor) {
-                if (!handedOffToFallback) {
-                    busy.set(false)
-                    imageProxy.close()
-                }
-            }
+        }.onFailure {
+            runCatching { detector.close() }
+            runCatching { workerExecutor.shutdown() }
+        }
     }
 
     private fun postObservation(observation: FaceObservation) {
@@ -461,11 +518,9 @@ class FaceCameraAnalyzer(
 
     fun release() {
         released = true
-        runCatching {
-            workerExecutor.execute {
-                runCatching { detector.close() }
-                workerExecutor.shutdown()
-            }
+        mainHandler.removeCallbacksAndMessages(null)
+        if (inFlightFrames.get() <= 0) {
+            scheduleFinalizeRelease()
         }
     }
 }

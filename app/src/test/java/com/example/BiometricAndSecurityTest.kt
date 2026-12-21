@@ -223,6 +223,57 @@ class BiometricAndSecurityTest {
     }
 
     @Test
+    fun `enrollment directional pose validator prevents straight auto-skip and enforces left right angles`() {
+        val straight = com.example.feature.enrollment.EnrollmentPoseValidator.evaluate(
+            target = com.example.feature.enrollment.EnrollmentPoseTarget.STRAIGHT,
+            headYawY = 2.0f,
+            headPitchX = 1.5f,
+            headRollZ = -1.0f,
+            isFrontCamera = true
+        )
+        assertTrue(straight is com.example.feature.enrollment.PoseGateResult.Matched)
+
+        // Looking straight must NOT satisfy SLIGHT_LEFT
+        val straightForLeft = com.example.feature.enrollment.EnrollmentPoseValidator.evaluate(
+            target = com.example.feature.enrollment.EnrollmentPoseTarget.SLIGHT_LEFT,
+            headYawY = 0.5f,
+            headPitchX = 0f,
+            headRollZ = 0f,
+            isFrontCamera = true
+        )
+        assertTrue(straightForLeft is com.example.feature.enrollment.PoseGateResult.Adjust)
+
+        // Turning right must NOT satisfy SLIGHT_LEFT
+        val wrongDirection = com.example.feature.enrollment.EnrollmentPoseValidator.evaluate(
+            target = com.example.feature.enrollment.EnrollmentPoseTarget.SLIGHT_LEFT,
+            headYawY = -10.0f,
+            headPitchX = 0f,
+            headRollZ = 0f,
+            isFrontCamera = true
+        )
+        assertTrue(wrongDirection is com.example.feature.enrollment.PoseGateResult.Adjust)
+
+        // Genuine slight left turn passes SLIGHT_LEFT and genuine slight right passes SLIGHT_RIGHT
+        val validLeft = com.example.feature.enrollment.EnrollmentPoseValidator.evaluate(
+            target = com.example.feature.enrollment.EnrollmentPoseTarget.SLIGHT_LEFT,
+            headYawY = 9.5f,
+            headPitchX = 0f,
+            headRollZ = 0f,
+            isFrontCamera = true
+        )
+        assertTrue(validLeft is com.example.feature.enrollment.PoseGateResult.Matched)
+
+        val validRightFront = com.example.feature.enrollment.EnrollmentPoseValidator.evaluate(
+            target = com.example.feature.enrollment.EnrollmentPoseTarget.SLIGHT_RIGHT,
+            headYawY = -9.5f,
+            headPitchX = 0f,
+            headRollZ = 0f,
+            isFrontCamera = true
+        )
+        assertTrue(validRightFront is com.example.feature.enrollment.PoseGateResult.Matched)
+    }
+
+    @Test
     fun `rotating HMAC QR validates active window and rejects expired or tampered tokens`() {
         val secret = "0123456789abcdef0123456789abcdef".toByteArray()
         val now = 1_780_000_000_000L

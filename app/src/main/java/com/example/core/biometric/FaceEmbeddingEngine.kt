@@ -421,6 +421,7 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
             currentInfo.errorReason ?: "No face recognition model installed."
         )
         runCatching {
+            require(!alignedFaceBitmap.isRecycled) { "Face bitmap was recycled before inference." }
             val resized = if (alignedFaceBitmap.width == inputWidth && alignedFaceBitmap.height == inputHeight) {
                 alignedFaceBitmap
             } else {
