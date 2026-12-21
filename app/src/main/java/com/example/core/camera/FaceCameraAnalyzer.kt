@@ -7,6 +7,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.media.Image
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
@@ -17,22 +19,29 @@ import com.example.core.biometric.FaceCropAlignment
 import com.example.core.biometric.FaceLightingNormalizer
 import com.example.core.biometric.FaceObservation
 import com.example.core.biometric.FaceQualityAnalyzer
+import com.example.core.biometric.QualityThresholds
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Throttled CameraX analyzer invoking Google ML Kit Face Detection with automatic
- * low-light/backlight enhanced fallback detection, canonical eye-aligned 1:1 square
- * face cropping, and cross-environment photometric lighting normalization.
+ * High-throughput CameraX analyzer invoking Google ML Kit Face Detection in ACCURATE mode with:
+ * - Off-main-thread bitmap decoding, canonical eye-aligned single-pass cropping, and Laplacian
+ *   blur/luma measurement on a dedicated single-thread worker executor.
+ * - Zero-allocation early exit for empty, multi-face, held-outcome, or geometrically invalid frames.
+ * - Automatic low-light/backlight enhanced fallback detection when primary ML Kit sees no faces.
  */
 class FaceCameraAnalyzer(
-    private val minIntervalMs: Long = 180L,
+    private val minIntervalMs: Long = 80L,
     private val isFrontCamera: Boolean = true,
     private val adaptiveLightingEnabled: Boolean = true,
+    private val prefilterThresholds: (() -> QualityThresholds?)? = null,
+    private val shouldExtractCrop: ((trackingId: Int?) -> Boolean)? = null,
+    private val deferLightingNormalization: Boolean = false,
     private val onObservation: (FaceObservation) -> Unit,
     private val onAnalyzerError: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
@@ -46,12 +55,22 @@ class FaceCameraAnalyzer(
             .enableTracking()
             .build()
     )
+    private val workerExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val busy = AtomicBoolean(false)
+
+    @Volatile
+    private var released = false
+
     @Volatile
     private var lastProcessedMs: Long = 0L
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
+        if (released) {
+            imageProxy.close()
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (now - lastProcessedMs < minIntervalMs || !busy.compareAndSet(false, true)) {
             imageProxy.close()
@@ -72,7 +91,8 @@ class FaceCameraAnalyzer(
         var handedOffToFallback = false
 
         detector.process(inputImage)
-            .addOnSuccessListener { faces ->
+            .addOnSuccessListener(workerExecutor) { faces ->
+                if (released) return@addOnSuccessListener
                 val wallNow = System.currentTimeMillis()
                 if (faces.isEmpty() && adaptiveLightingEnabled && (frameLuma < 95f || frameLuma > 215f)) {
                     val upright = runCatching {
@@ -85,7 +105,11 @@ class FaceCameraAnalyzer(
                         if (boosted != null) {
                             handedOffToFallback = true
                             detector.process(InputImage.fromBitmap(boosted, 0))
-                                .addOnSuccessListener { fallbackFaces ->
+                                .addOnSuccessListener(workerExecutor) { fallbackFaces ->
+                                    if (released) {
+                                        upright.recycle()
+                                        return@addOnSuccessListener
+                                    }
                                     lastProcessedMs = SystemClock.elapsedRealtime()
                                     val fbWallNow = System.currentTimeMillis()
                                     when {
@@ -98,9 +122,11 @@ class FaceCameraAnalyzer(
                                             emitMultipleFaces(fallbackFaces.size, frameLuma, fbWallNow)
                                         }
                                         else -> {
-                                            emitSingleFace(
+                                            processSingleFace(
                                                 face = fallbackFaces.first(),
-                                                uprightBitmap = upright,
+                                                imageProxy = null,
+                                                preDecodedUpright = upright,
+                                                rotation = rotation,
                                                 uprightWidth = uprightWidth,
                                                 uprightHeight = uprightHeight,
                                                 fallbackFrameLuma = frameLuma,
@@ -109,11 +135,11 @@ class FaceCameraAnalyzer(
                                         }
                                     }
                                 }
-                                .addOnFailureListener { err ->
+                                .addOnFailureListener(workerExecutor) { err ->
                                     upright.recycle()
-                                    onAnalyzerError(err.message ?: "Face detection error")
+                                    if (!released) postError(err.message ?: "Face detection error")
                                 }
-                                .addOnCompleteListener {
+                                .addOnCompleteListener(workerExecutor) {
                                     boosted.recycle()
                                     busy.set(false)
                                     imageProxy.close()
@@ -130,12 +156,11 @@ class FaceCameraAnalyzer(
                     faces.isEmpty() -> emitEmptyFace(frameLuma, wallNow)
                     faces.size > 1 -> emitMultipleFaces(faces.size, frameLuma, wallNow)
                     else -> {
-                        val upright = runCatching {
-                            rotateUpright(imageProxy.toBitmap(), rotation)
-                        }.getOrNull()
-                        emitSingleFace(
+                        processSingleFace(
                             face = faces.first(),
-                            uprightBitmap = upright,
+                            imageProxy = imageProxy,
+                            preDecodedUpright = null,
+                            rotation = rotation,
                             uprightWidth = uprightWidth,
                             uprightHeight = uprightHeight,
                             fallbackFrameLuma = frameLuma,
@@ -144,10 +169,10 @@ class FaceCameraAnalyzer(
                     }
                 }
             }
-            .addOnFailureListener { err ->
-                onAnalyzerError(err.message ?: "Face detection error")
+            .addOnFailureListener(workerExecutor) { err ->
+                if (!released) postError(err.message ?: "Face detection error")
             }
-            .addOnCompleteListener {
+            .addOnCompleteListener(workerExecutor) {
                 if (!handedOffToFallback) {
                     busy.set(false)
                     imageProxy.close()
@@ -155,8 +180,29 @@ class FaceCameraAnalyzer(
             }
     }
 
+    private fun postObservation(observation: FaceObservation) {
+        if (released) {
+            observation.alignedFaceBitmap?.recycle()
+            return
+        }
+        mainHandler.post {
+            if (released) {
+                observation.alignedFaceBitmap?.recycle()
+            } else {
+                onObservation(observation)
+            }
+        }
+    }
+
+    private fun postError(message: String) {
+        if (released) return
+        mainHandler.post {
+            if (!released) onAnalyzerError(message)
+        }
+    }
+
     private fun emitEmptyFace(frameLuma: Float, wallNow: Long) {
-        onObservation(
+        postObservation(
             FaceObservation(
                 faceCount = 0,
                 normalizedBox = null,
@@ -175,7 +221,7 @@ class FaceCameraAnalyzer(
     }
 
     private fun emitMultipleFaces(count: Int, frameLuma: Float, wallNow: Long) {
-        onObservation(
+        postObservation(
             FaceObservation(
                 faceCount = count,
                 normalizedBox = null,
@@ -193,9 +239,11 @@ class FaceCameraAnalyzer(
         )
     }
 
-    private fun emitSingleFace(
+    private fun processSingleFace(
         face: Face,
-        uprightBitmap: Bitmap?,
+        imageProxy: ImageProxy?,
+        preDecodedUpright: Bitmap?,
+        rotation: Int,
         uprightWidth: Int,
         uprightHeight: Int,
         fallbackFrameLuma: Float,
@@ -212,6 +260,59 @@ class FaceCameraAnalyzer(
             RectF(normLeft, normTop, normRight, normBottom)
         }
 
+        val thresholds = prefilterThresholds?.invoke()
+        if (thresholds != null) {
+            val geometricIssue = FaceQualityAnalyzer.evaluateGeometry(
+                faceCount = 1,
+                normalizedBox = normalized,
+                headEulerAngleX = face.headEulerAngleX,
+                headEulerAngleY = face.headEulerAngleY,
+                headEulerAngleZ = face.headEulerAngleZ,
+                thresholds = thresholds
+            )
+            if (geometricIssue != null) {
+                preDecodedUpright?.recycle()
+                postObservation(
+                    FaceObservation(
+                        faceCount = 1,
+                        normalizedBox = normalized,
+                        trackingId = face.trackingId,
+                        headEulerAngleX = face.headEulerAngleX,
+                        headEulerAngleY = face.headEulerAngleY,
+                        headEulerAngleZ = face.headEulerAngleZ,
+                        leftEyeOpenProb = face.leftEyeOpenProbability,
+                        rightEyeOpenProb = face.rightEyeOpenProbability,
+                        meanLuma = fallbackFrameLuma,
+                        sharpnessScore = 0f,
+                        alignedFaceBitmap = null,
+                        timestampMs = wallNow
+                    )
+                )
+                return
+            }
+        }
+
+        if (shouldExtractCrop?.invoke(face.trackingId) == false) {
+            preDecodedUpright?.recycle()
+            postObservation(
+                FaceObservation(
+                    faceCount = 1,
+                    normalizedBox = normalized,
+                    trackingId = face.trackingId,
+                    headEulerAngleX = face.headEulerAngleX,
+                    headEulerAngleY = face.headEulerAngleY,
+                    headEulerAngleZ = face.headEulerAngleZ,
+                    leftEyeOpenProb = face.leftEyeOpenProbability,
+                    rightEyeOpenProb = face.rightEyeOpenProbability,
+                    meanLuma = fallbackFrameLuma,
+                    sharpnessScore = 0f,
+                    alignedFaceBitmap = null,
+                    timestampMs = wallNow
+                )
+            )
+            return
+        }
+
         val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
         val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
         val transform = FaceCropAlignment.computeTransform(
@@ -226,10 +327,19 @@ class FaceCameraAnalyzer(
             fallbackRollDegrees = face.headEulerAngleZ
         )
 
-        val rawCrop = if (uprightBitmap != null) {
-            runCatching { extractAlignedFaceFromUpright(uprightBitmap, transform) }
-                .getOrNull()
-                .also { uprightBitmap.recycle() }
+        val rawCrop = if (preDecodedUpright != null) {
+            runCatching {
+                extractAlignedFace(preDecodedUpright, transform, preRotatedDegrees = 0)
+            }.getOrNull().also { preDecodedUpright.recycle() }
+        } else if (imageProxy != null) {
+            val sensorBitmap = runCatching { imageProxy.toBitmap() }.getOrNull()
+            if (sensorBitmap != null) {
+                runCatching {
+                    extractAlignedFace(sensorBitmap, transform, preRotatedDegrees = rotation)
+                }.getOrNull().also { sensorBitmap.recycle() }
+            } else {
+                null
+            }
         } else {
             null
         }
@@ -240,19 +350,25 @@ class FaceCameraAnalyzer(
         if (rawCrop != null) {
             val (rawLuma, rawSharpness) = FaceQualityAnalyzer.measureLumaAndSharpness(rawCrop)
             measuredLuma = rawLuma
-            if (adaptiveLightingEnabled) {
+            measuredSharpness = rawSharpness
+            val failedPhotometric = thresholds != null && (
+                rawLuma < thresholds.minMeanLuma ||
+                    rawLuma > thresholds.maxMeanLuma ||
+                    rawSharpness < thresholds.minSharpness
+                )
+            if (failedPhotometric) {
+                rawCrop.recycle()
+                finalCrop = null
+            } else if (adaptiveLightingEnabled && !deferLightingNormalization) {
                 val litCrop = runCatching { FaceLightingNormalizer.normalizeBitmap(rawCrop) }.getOrNull()
                 if (litCrop != null) {
                     rawCrop.recycle()
                     finalCrop = litCrop
-                    measuredSharpness = FaceQualityAnalyzer.measureLumaAndSharpness(litCrop).second
                 } else {
                     finalCrop = rawCrop
-                    measuredSharpness = rawSharpness
                 }
             } else {
                 finalCrop = rawCrop
-                measuredSharpness = rawSharpness
             }
         } else {
             finalCrop = null
@@ -260,7 +376,7 @@ class FaceCameraAnalyzer(
             measuredSharpness = 0f
         }
 
-        onObservation(
+        postObservation(
             FaceObservation(
                 faceCount = 1,
                 normalizedBox = normalized,
@@ -286,14 +402,29 @@ class FaceCameraAnalyzer(
         }
     }
 
-    private fun extractAlignedFaceFromUpright(
-        upright: Bitmap,
-        transform: CanonicalFaceTransform
+    private fun extractAlignedFace(
+        source: Bitmap,
+        transform: CanonicalFaceTransform,
+        preRotatedDegrees: Int
     ): Bitmap {
         val side = transform.cropSidePx.coerceAtLeast(32f)
         val outSize = side.toInt().coerceIn(112, 224)
         val scale = outSize.toFloat() / side
         val matrix = Matrix().apply {
+            when (preRotatedDegrees) {
+                90 -> {
+                    postRotate(90f)
+                    postTranslate(source.height.toFloat(), 0f)
+                }
+                180 -> {
+                    postRotate(180f)
+                    postTranslate(source.width.toFloat(), source.height.toFloat())
+                }
+                270 -> {
+                    postRotate(270f)
+                    postTranslate(0f, source.width.toFloat())
+                }
+            }
             postTranslate(-transform.centerX, -transform.centerY)
             postRotate(transform.straightenDegrees)
             postScale(scale, scale)
@@ -304,7 +435,7 @@ class FaceCameraAnalyzer(
         // Neutral mid-gray avoids harsh -1.0 black triangle bias if a crop nears frame boundary.
         canvas.drawColor(Color.rgb(128, 128, 128))
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        canvas.drawBitmap(upright, matrix, paint)
+        canvas.drawBitmap(source, matrix, paint)
         return output
     }
 
@@ -329,6 +460,12 @@ class FaceCameraAnalyzer(
     }
 
     fun release() {
-        runCatching { detector.close() }
+        released = true
+        runCatching {
+            workerExecutor.execute {
+                runCatching { detector.close() }
+                workerExecutor.shutdown()
+            }
+        }
     }
 }

@@ -3,49 +3,43 @@ package com.example.feature.enrollment
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.RectF
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -66,13 +60,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -84,12 +76,12 @@ import com.example.R
 import com.example.core.biometric.EmbeddingResult
 import com.example.core.biometric.EnrollmentConsistencyResult
 import com.example.core.biometric.FaceEmbeddingEngine
+import com.example.core.biometric.FaceLightingNormalizer
 import com.example.core.biometric.FaceMatcher
 import com.example.core.biometric.FaceQualityAnalyzer
 import com.example.core.biometric.FaceQualityResult
 import com.example.core.biometric.QualityIssue
 import com.example.core.biometric.QualityThresholds
-import com.example.core.camera.CameraPreviewSurface
 import com.example.core.camera.FaceCameraAnalyzer
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.database.EmployeeEntity
@@ -98,9 +90,6 @@ import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
-import com.example.core.localization.formatLocalizedAdminRole
-import com.example.core.localization.formatLocalizedDate
-import com.example.core.localization.formatLocalizedTime
 import com.example.core.localization.toBengaliDigits
 import com.example.data.repository.DuplicateBiometricEnrollmentException
 import com.example.data.repository.DuplicateFaceOwnerConflict
@@ -111,7 +100,11 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-private const val REQUIRED_SAMPLES = 5
+private const val REQUIRED_SAMPLES = 4
+private const val MIN_EYE_OPEN_PROB = 0.45f
+private const val CAPTURE_ANALYZER_INTERVAL_MS = 150L
+private const val SAMPLE_SPACING_MS = 450L
+private const val TURN_ASSIST_WAIT_MS = 1_100L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,6 +122,7 @@ fun FaceEnrollmentScreen(
     val isBengali = language == AppLanguage.BENGALI
     val statusColors = LocalTerminalStatusColors.current
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val zoneId = remember(state.config.organizationTimezone) {
@@ -176,8 +170,8 @@ fun FaceEnrollmentScreen(
     var completionConsistencyPct by remember { mutableIntStateOf(0) }
     var guidance by remember(isBengali) {
         mutableStateOf(
-            if (isBengali) "পর্যাপ্ত আলো ও সোজা অবস্থান নিশ্চিত করুন।"
-            else "Hold face centered with steady lighting."
+            if (isBengali) "ডিম্বাকৃতি ফ্রেমে মুখ সোজা রাখুন এবং নিচে সম্মতি দিয়ে শুরু করুন।"
+            else "Align face inside the oval guide, confirm consent below, and tap Start."
         )
     }
     var statusError by remember { mutableStateOf<String?>(null) }
@@ -185,6 +179,7 @@ fun FaceEnrollmentScreen(
     var lastSampleMs by remember { mutableLongStateOf(0L) }
     var stepEnteredMs by remember { mutableLongStateOf(0L) }
     val capturedSamples = remember { mutableStateListOf<FloatArray>() }
+    val sampleThumbnails = remember { mutableStateListOf<Bitmap?>(null, null, null, null) }
     var sampleCountDisplay by remember { mutableIntStateOf(0) }
     var liveDetectedBox by remember { mutableStateOf<RectF?>(null) }
     var lastQualityIssue by remember { mutableStateOf<QualityIssue?>(QualityIssue.NO_FACE) }
@@ -193,14 +188,28 @@ fun FaceEnrollmentScreen(
     var lightBoostEnabled by remember { mutableStateOf(false) }
     val isProcessingSample = remember { AtomicBoolean(false) }
 
+    fun clearThumbnails() {
+        val detached = sampleThumbnails.toList()
+        for (i in sampleThumbnails.indices) {
+            sampleThumbnails[i] = null
+        }
+        detached.forEach { bmp ->
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { clearThumbnails() }
+    }
+
     val activeNormMode = state.config.modelNormalizationMode
     val minWidthRatio = state.config.minFaceWidthRatio
     val minBrightnessLuma = state.config.minBrightnessLuma
     val adaptiveLighting = state.config.adaptiveLightingEnabled
+    val previewActive = hasCameraPermission && modelInfo.isAvailable && !isSelfEnrollmentBlocked && !completed && !saving
 
     val analyzer = remember(
-        capturing,
-        modelInfo.isAvailable,
+        previewActive,
         state.config.useFrontCamera,
         activeNormMode,
         minWidthRatio,
@@ -208,15 +217,22 @@ fun FaceEnrollmentScreen(
         adaptiveLighting,
         isBengali
     ) {
-        if (!capturing || !modelInfo.isAvailable) null
+        if (!previewActive) null
         else FaceCameraAnalyzer(
-            minIntervalMs = 360L,
+            minIntervalMs = CAPTURE_ANALYZER_INTERVAL_MS,
             isFrontCamera = state.config.useFrontCamera,
             adaptiveLightingEnabled = adaptiveLighting,
+            prefilterThresholds = {
+                QualityThresholds(
+                    minWidthRatio = minWidthRatio,
+                    minMeanLuma = minBrightnessLuma
+                )
+            },
+            deferLightingNormalization = true,
             onObservation = { obs ->
                 val crop = obs.alignedFaceBitmap
                 observedSceneLuma = obs.meanLuma
-                if (!capturing || saving) {
+                if (saving || completed) {
                     crop?.recycle()
                     return@FaceCameraAnalyzer
                 }
@@ -232,25 +248,58 @@ fun FaceEnrollmentScreen(
                     crop?.recycle()
                     lastQualityIssue = quality.issue
                     liveTone = EnrollmentLiveTone.ADJUSTING
-                    guidance = enrollmentQualityMessage(quality.issue, isBengali)
+                    if (capturing) {
+                        guidance = enrollmentQualityMessage(quality.issue, isBengali)
+                    } else {
+                        guidance = if (quality.issue == QualityIssue.NO_FACE) {
+                            if (isBengali) "ক্যামেরার সামনে মুখ রাখুন, তারপর ক্যাপচার শুরু করুন।"
+                            else "Position face inside the oval, then tap Start."
+                        } else {
+                            enrollmentQualityMessage(quality.issue, isBengali)
+                        }
+                    }
                     return@FaceCameraAnalyzer
                 }
 
                 lastQualityIssue = null
+                if (!capturing) {
+                    crop?.recycle()
+                    liveTone = EnrollmentLiveTone.READY
+                    guidance = if (isBengali) {
+                        "ফ্রেমিং ও আলো প্রস্তুত — শুরু করতে নিচের বাটনে চাপুন।"
+                    } else {
+                        "Framing & light ready — tap Start Guided Capture below."
+                    }
+                    return@FaceCameraAnalyzer
+                }
+
+                val leftEyeOpen = obs.leftEyeOpenProb
+                val rightEyeOpen = obs.rightEyeOpenProb
+                if (leftEyeOpen != null && rightEyeOpen != null &&
+                    (leftEyeOpen < MIN_EYE_OPEN_PROB || rightEyeOpen < MIN_EYE_OPEN_PROB)
+                ) {
+                    crop?.recycle()
+                    liveTone = EnrollmentLiveTone.ADJUSTING
+                    guidance = if (isBengali) {
+                        "চোখ খোলা রাখুন — স্পষ্ট নমুনা নেওয়া হচ্ছে"
+                    } else {
+                        "Keep both eyes open for a crisp capture"
+                    }
+                    return@FaceCameraAnalyzer
+                }
+
                 liveTone = EnrollmentLiveTone.READY
                 val currentStepIndex = capturedSamples.size.coerceIn(0, REQUIRED_SAMPLES - 1)
                 val stepPrompt = ENROLLMENT_STEP_PROMPTS[currentStepIndex]
                 val elapsedInStep = if (stepEnteredMs == 0L) 0L else obs.timestampMs - stepEnteredMs
 
-                // For slight left/right pose prompts (steps 3 & 4), allow up to 1.4s for a gentle turn
-                // without deadlocking steady users if they hold straight.
-                if (stepPrompt.requiresSubtleTurn && abs(obs.headEulerAngleY) < 4.0f && elapsedInStep < 1_400L) {
+                if (stepPrompt.requiresSubtleTurn && abs(obs.headEulerAngleY) < 4.0f && elapsedInStep < TURN_ASSIST_WAIT_MS) {
                     crop?.recycle()
                     guidance = if (isBengali) stepPrompt.titleBn else stepPrompt.titleEn
                     return@FaceCameraAnalyzer
                 }
 
-                if (obs.timestampMs - lastSampleMs < 650L || crop == null) {
+                if (obs.timestampMs - lastSampleMs < SAMPLE_SPACING_MS || crop == null) {
                     crop?.recycle()
                     guidance = if (isBengali) stepPrompt.titleBn else stepPrompt.titleEn
                     return@FaceCameraAnalyzer
@@ -262,37 +311,58 @@ fun FaceEnrollmentScreen(
                 }
 
                 lastSampleMs = obs.timestampMs
+                val shouldCheckDuplicateLive = capturedSamples.isEmpty()
                 scope.launch(Dispatchers.Default) {
+                    val previewThumb = runCatching { Bitmap.createScaledBitmap(crop, 96, 96, true) }.getOrNull()
+                    val normalizedCrop = if (adaptiveLighting) {
+                        runCatching { FaceLightingNormalizer.normalizeBitmap(crop) }.getOrNull() ?: crop
+                    } else {
+                        crop
+                    }
                     val result = try {
-                        embeddingEngine.extractEmbedding(crop, activeNormMode)
+                        embeddingEngine.extractEmbedding(normalizedCrop, activeNormMode)
                     } finally {
+                        if (normalizedCrop !== crop) normalizedCrop.recycle()
                         crop.recycle()
                     }
-                    val liveConflict = if (result is EmbeddingResult.Success) {
+                    val liveConflict = if (shouldCheckDuplicateLive && result is EmbeddingResult.Success) {
                         adminViewModel.findDuplicateFaceOwner(
                             targetEmployeeId = employee.id,
                             probe = result.vector,
                             modelSha256 = result.modelSha256
                         )
-                    } else null
+                    } else {
+                        null
+                    }
                     withContext(Dispatchers.Main) {
                         try {
                             when (result) {
                                 is EmbeddingResult.Success -> {
-                                    if (!capturing || saving) return@withContext
+                                    if (!capturing || saving) {
+                                        if (previewThumb != null && !previewThumb.isRecycled) previewThumb.recycle()
+                                        return@withContext
+                                    }
                                     if (liveConflict != null) {
+                                        if (previewThumb != null && !previewThumb.isRecycled) previewThumb.recycle()
                                         capturing = false
                                         capturedSamples.clear()
+                                        clearThumbnails()
                                         sampleCountDisplay = 0
                                         liveDetectedBox = null
                                         statusError = null
                                         duplicateConflict = liveConflict
                                         return@withContext
                                     }
+                                    val slotIndex = capturedSamples.size.coerceIn(0, REQUIRED_SAMPLES - 1)
+                                    val oldThumb = sampleThumbnails[slotIndex]
+                                    sampleThumbnails[slotIndex] = previewThumb
+                                    if (oldThumb != null && !oldThumb.isRecycled) oldThumb.recycle()
+
                                     capturedSamples.add(result.vector)
                                     sampleCountDisplay = capturedSamples.size
                                     stepEnteredMs = System.currentTimeMillis()
                                     liveTone = EnrollmentLiveTone.LOCKED
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
 
                                     if (capturedSamples.size < REQUIRED_SAMPLES) {
                                         val nextPrompt = ENROLLMENT_STEP_PROMPTS[capturedSamples.size]
@@ -333,6 +403,7 @@ fun FaceEnrollmentScreen(
                                                 }.onFailure { err ->
                                                     saving = false
                                                     capturedSamples.clear()
+                                                    clearThumbnails()
                                                     sampleCountDisplay = 0
                                                     if (err is DuplicateBiometricEnrollmentException) {
                                                         duplicateConflict = err.conflict
@@ -349,6 +420,7 @@ fun FaceEnrollmentScreen(
                                             is EnrollmentConsistencyResult.Inconsistent -> {
                                                 saving = false
                                                 capturedSamples.clear()
+                                                clearThumbnails()
                                                 sampleCountDisplay = 0
                                                 val pct = (check.minSimilarity * 100).toInt()
                                                 statusError = if (isBengali) {
@@ -364,11 +436,13 @@ fun FaceEnrollmentScreen(
                                     }
                                 }
                                 is EmbeddingResult.ModelUnavailable -> {
+                                    if (previewThumb != null && !previewThumb.isRecycled) previewThumb.recycle()
                                     capturing = false
                                     liveDetectedBox = null
                                     statusError = result.reason
                                 }
                                 is EmbeddingResult.Failure -> {
+                                    if (previewThumb != null && !previewThumb.isRecycled) previewThumb.recycle()
                                     statusError = result.reason
                                 }
                             }
@@ -404,40 +478,10 @@ fun FaceEnrollmentScreen(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Employee & Operator Header
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, statusColors.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val empDisplayName = if (isBengali && employee.fullNameBn.isNotBlank()) {
-                        employee.fullNameBn
-                    } else {
-                        employee.fullName
-                    }
-                    Text(empDisplayName, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        listOf(employee.employeeCode, employee.departmentName, employee.designationTitle)
-                            .filter { it.isNotBlank() }
-                            .joinToString("  •  "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        if (isBengali) {
-                            "নিবন্ধনকারী অ্যাডমিন: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role?.let { formatLocalizedAdminRole(it, language) } ?: "—"})"
-                        } else {
-                            "Enrolling Admin: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role?.let { formatLocalizedAdminRole(it, language) } ?: "—"})"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            EnrollmentEmployeeHeaderCard(employee = employee, currentAdmin = currentAdmin, language = language)
 
             if (isSelfEnrollmentBlocked) {
                 Surface(
@@ -470,132 +514,18 @@ fun FaceEnrollmentScreen(
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = statusColors.warning)
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            strings.errModelUnavailable,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = statusColors.warningOnContainer
-                        )
+                        Text(strings.errModelUnavailable, style = MaterialTheme.typography.bodyMedium, color = statusColors.warningOnContainer)
                     }
                 }
             } else if (completed) {
-                Surface(
-                    color = statusColors.verifiedContainer,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, statusColors.verified),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("enrollment_completed_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = statusColors.verified,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Text(
-                            if (isBengali) "ফেস নিবন্ধন সম্পন্ন হয়েছে" else "Face Enrollment Completed",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            guidance,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = statusColors.verifiedOnContainer,
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                        ) {
-                            Text(strings.close)
-                        }
-                    }
-                }
+                EnrollmentCompletedCard(
+                    frontPreview = sampleThumbnails.firstOrNull(),
+                    guidance = guidance,
+                    isBengali = isBengali,
+                    closeLabel = strings.close,
+                    onClose = onBack
+                )
             } else {
-                if (!capturing && !saving) {
-                    if (activeEnrollment != null) {
-                        Surface(
-                            color = statusColors.warningContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, statusColors.warning),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("already_enrolled_notice_card")
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = statusColors.warning)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = if (isBengali) {
-                                            "এই কর্মচারীর (${employee.employeeCode}) ইতিমধ্যে সক্রিয় ফেস নিবন্ধন রয়েছে।"
-                                        } else {
-                                            "${employee.employeeCode} already has an active face enrollment."
-                                        },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = statusColors.warningOnContainer
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { confirmReplaceExisting = !confirmReplaceExisting }
-                                ) {
-                                    Checkbox(
-                                        checked = confirmReplaceExisting,
-                                        onCheckedChange = { confirmReplaceExisting = it },
-                                        modifier = Modifier.testTag("enrollment_replace_existing_checkbox")
-                                    )
-                                    Text(
-                                        text = if (isBengali) {
-                                            "পুরনো টেমপ্লেট বাতিল করে নতুন করে পুনঃনিবন্ধন করতে চাই"
-                                        } else {
-                                            "Replace existing active face template (Re-Enroll)"
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = statusColors.warningOnContainer
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Consent card
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, statusColors.border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.consentTitle, style = MaterialTheme.typography.titleMedium)
-                            Text(strings.consentBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { consentChecked = !consentChecked }
-                            ) {
-                                Checkbox(
-                                    checked = consentChecked,
-                                    onCheckedChange = { consentChecked = it },
-                                    modifier = Modifier.testTag("enrollment_consent_checkbox")
-                                )
-                                Text(strings.consentAgree, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
-
                 if (!hasCameraPermission) {
                     Surface(
                         color = statusColors.warningContainer,
@@ -619,11 +549,9 @@ fun FaceEnrollmentScreen(
                             if (permissionDeniedOnce) {
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", context.packageName, null)
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                                         )
-                                        context.startActivity(intent)
                                     },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
@@ -632,16 +560,18 @@ fun FaceEnrollmentScreen(
                             }
                         }
                     }
-                } else if (capturing) {
+                } else {
                     EnrollmentCameraViewport(
                         useFrontCamera = state.config.useFrontCamera,
                         analyzer = analyzer,
+                        capturing = capturing,
                         observedSceneLuma = observedSceneLuma,
                         liveDetectedBox = liveDetectedBox,
                         adaptiveLighting = adaptiveLighting,
                         lightBoostEnabled = lightBoostEnabled,
                         sampleCountDisplay = sampleCountDisplay,
                         requiredSamples = REQUIRED_SAMPLES,
+                        sampleThumbnails = sampleThumbnails,
                         liveTone = liveTone,
                         lastQualityIssue = lastQualityIssue,
                         guidance = guidance,
@@ -649,9 +579,23 @@ fun FaceEnrollmentScreen(
                         language = language,
                         onCameraError = { statusError = it },
                         onToggleLightBoost = { lightBoostEnabled = !lightBoostEnabled },
-                        onSwitchCamera = {
-                            adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) }
-                        }
+                        onSwitchCamera = { adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) } }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = !capturing && !saving,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    EnrollmentConsentSection(
+                        employeeCode = employee.employeeCode,
+                        hasActiveEnrollment = activeEnrollment != null,
+                        confirmReplaceExisting = confirmReplaceExisting,
+                        consentChecked = consentChecked,
+                        isBengali = isBengali,
+                        onToggleReplaceExisting = { confirmReplaceExisting = it },
+                        onToggleConsent = { consentChecked = it }
                     )
                 }
 
@@ -666,12 +610,7 @@ fun FaceEnrollmentScreen(
                         border = BorderStroke(1.dp, statusColors.danger.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = statusColors.dangerOnContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = statusColors.dangerOnContainer, modifier = Modifier.padding(12.dp))
                     }
                 }
 
@@ -702,20 +641,20 @@ fun FaceEnrollmentScreen(
                     onClick = {
                         isProcessingSample.set(false)
                         capturedSamples.clear()
+                        clearThumbnails()
                         sampleCountDisplay = 0
                         lastSampleMs = 0L
                         stepEnteredMs = System.currentTimeMillis()
-                        liveDetectedBox = null
-                        lastQualityIssue = QualityIssue.NO_FACE
                         liveTone = EnrollmentLiveTone.ADJUSTING
                         statusError = null
                         duplicateConflict = null
-                        guidance = if (isBengali) {
-                            ENROLLMENT_STEP_PROMPTS.first().titleBn
-                        } else {
-                            ENROLLMENT_STEP_PROMPTS.first().titleEn
-                        }
                         capturing = !capturing
+                        guidance = if (capturing) {
+                            if (isBengali) ENROLLMENT_STEP_PROMPTS.first().titleBn else ENROLLMENT_STEP_PROMPTS.first().titleEn
+                        } else {
+                            if (isBengali) "ডিম্বাকৃতি ফ্রেমে মুখ সোজা রাখুন এবং নিচে সম্মতি দিয়ে শুরু করুন।"
+                            else "Align face inside the oval guide, confirm consent below, and tap Start."
+                        }
                     },
                     enabled = canStartOrCancel,
                     modifier = Modifier
@@ -747,4 +686,3 @@ fun FaceEnrollmentScreen(
         }
     }
 }
-

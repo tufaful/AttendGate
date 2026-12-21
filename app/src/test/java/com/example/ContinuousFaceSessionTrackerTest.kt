@@ -133,4 +133,15 @@ class ContinuousFaceSessionTrackerTest {
         assertTrue(interrupt is FrameTrackingDecision.Proceed)
         assertTrue((interrupt as FrameTrackingDecision.Proceed).isNewPersonInterrupt)
     }
+
+    @Test
+    fun `isHoldingOutcome reports active hold without mutating state and releases for new person`() {
+        val tracker = ContinuousFaceSessionTracker(successHoldMs = 1_200L)
+        assertFalse(tracker.isHoldingOutcome(trackingId = 20, elapsedMs = 1_000L))
+
+        tracker.recordOutcome(trackingId = 20, outcome = SessionOutcome.SUCCESS, elapsedMs = 1_000L, holdDurationMs = 2_000L)
+        assertTrue(tracker.isHoldingOutcome(trackingId = 20, elapsedMs = 1_500L))
+        assertFalse(tracker.isHoldingOutcome(trackingId = 21, elapsedMs = 1_500L))
+        assertFalse(tracker.isHoldingOutcome(trackingId = 20, elapsedMs = 3_100L))
+    }
 }

@@ -16,31 +16,52 @@ data class QualityThresholds(
 )
 
 object FaceQualityAnalyzer {
-    fun evaluate(observation: FaceObservation, thresholds: QualityThresholds = QualityThresholds()): FaceQualityResult {
-        if (observation.faceCount == 0 || observation.normalizedBox == null) {
-            return FaceQualityResult.Rejected(QualityIssue.NO_FACE)
+    fun evaluateGeometry(
+        faceCount: Int,
+        normalizedBox: android.graphics.RectF?,
+        headEulerAngleX: Float,
+        headEulerAngleY: Float,
+        headEulerAngleZ: Float,
+        thresholds: QualityThresholds = QualityThresholds()
+    ): QualityIssue? {
+        if (faceCount == 0 || normalizedBox == null) {
+            return QualityIssue.NO_FACE
         }
-        if (observation.faceCount > 1) {
-            return FaceQualityResult.Rejected(QualityIssue.MULTIPLE_FACES)
+        if (faceCount > 1) {
+            return QualityIssue.MULTIPLE_FACES
         }
-        val box = observation.normalizedBox
-        val widthRatio = box.width()
+        val widthRatio = normalizedBox.width()
         if (widthRatio < thresholds.minWidthRatio) {
-            return FaceQualityResult.Rejected(QualityIssue.TOO_FAR)
+            return QualityIssue.TOO_FAR
         }
         if (widthRatio > thresholds.maxWidthRatio) {
-            return FaceQualityResult.Rejected(QualityIssue.TOO_CLOSE)
+            return QualityIssue.TOO_CLOSE
         }
-        val offsetX = abs(box.centerX() - 0.5f)
-        val offsetY = abs(box.centerY() - 0.48f)
+        val offsetX = abs(normalizedBox.centerX() - 0.5f)
+        val offsetY = abs(normalizedBox.centerY() - 0.48f)
         if (offsetX > thresholds.maxCenterOffset || offsetY > thresholds.maxCenterOffset) {
-            return FaceQualityResult.Rejected(QualityIssue.OFF_CENTER)
+            return QualityIssue.OFF_CENTER
         }
-        if (abs(observation.headEulerAngleY) > thresholds.maxYawDegrees ||
-            abs(observation.headEulerAngleX) > thresholds.maxPitchDegrees ||
-            abs(observation.headEulerAngleZ) > thresholds.maxRollDegrees
+        if (abs(headEulerAngleY) > thresholds.maxYawDegrees ||
+            abs(headEulerAngleX) > thresholds.maxPitchDegrees ||
+            abs(headEulerAngleZ) > thresholds.maxRollDegrees
         ) {
-            return FaceQualityResult.Rejected(QualityIssue.BAD_POSE)
+            return QualityIssue.BAD_POSE
+        }
+        return null
+    }
+
+    fun evaluate(observation: FaceObservation, thresholds: QualityThresholds = QualityThresholds()): FaceQualityResult {
+        val geometricIssue = evaluateGeometry(
+            faceCount = observation.faceCount,
+            normalizedBox = observation.normalizedBox,
+            headEulerAngleX = observation.headEulerAngleX,
+            headEulerAngleY = observation.headEulerAngleY,
+            headEulerAngleZ = observation.headEulerAngleZ,
+            thresholds = thresholds
+        )
+        if (geometricIssue != null) {
+            return FaceQualityResult.Rejected(geometricIssue)
         }
         if (observation.meanLuma < thresholds.minMeanLuma) {
             return FaceQualityResult.Rejected(QualityIssue.LOW_LIGHT)
@@ -54,7 +75,7 @@ object FaceQualityAnalyzer {
         return FaceQualityResult.Acceptable(
             luma = observation.meanLuma,
             sharpness = observation.sharpnessScore,
-            widthRatio = widthRatio
+            widthRatio = observation.normalizedBox!!.width()
         )
     }
 

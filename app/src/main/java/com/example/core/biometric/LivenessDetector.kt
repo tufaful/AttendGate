@@ -20,8 +20,8 @@ class LivenessDetector(
     private val openEyeThreshold: Float = 0.68f,
     private val closedEyeThreshold: Float = 0.28f,
     private val minYawSweepDegrees: Float = 7.0f,
-    private val fastAutoYawSweepDegrees: Float = 1.6f,
-    private val fastAutoEyeDeltaThreshold: Float = 0.045f
+    private val fastAutoYawSweepDegrees: Float = 1.25f,
+    private val fastAutoEyeDeltaThreshold: Float = 0.055f
 ) {
     private var activeTrackingId: Int? = null
     private var sessionStartMs: Long = 0L
@@ -83,22 +83,24 @@ class LivenessDetector(
         val passed = if (requireBlink) {
             blinkCompleted
         } else {
-            val fastMicroMotion = headMoved && frameCount >= 3
-            val fastEyeVitality = eyeDelta >= fastAutoEyeDeltaThreshold && frameCount >= 3 && sawEyesOpen
-            val fastNaturalPresence = frameCount >= 4 && sawEyesOpen && yawSweep >= 0.8f
+            val fastMicroMotion = (headMoved && frameCount >= 2 && sawEyesOpen) ||
+                (headMoved && frameCount >= 3)
+            val fastEyeVitality = (eyeDelta >= fastAutoEyeDeltaThreshold && frameCount >= 2 && sawEyesOpen) ||
+                (eyeDelta >= 0.032f && frameCount >= 3 && sawEyesOpen)
+            val fastNaturalPresence = frameCount >= 4 && sawEyesOpen && (yawSweep >= 0.65f || eyeDelta >= 0.022f)
             blinkCompleted || fastMicroMotion || fastEyeVitality || fastNaturalPresence
         }
 
         if (passed) {
             val reason = when {
                 blinkCompleted -> "blink_cycle_verified"
-                eyeDelta >= fastAutoEyeDeltaThreshold -> "fast_eye_vitality_verified"
+                eyeDelta >= 0.032f -> "fast_eye_vitality_verified"
                 else -> "fast_parallax_verified"
             }
             return LivenessEvaluation.Passed(reason)
         }
 
-        val effectiveTimeoutMs = if (requireBlink) timeoutMs else min(timeoutMs, 2_800L)
+        val effectiveTimeoutMs = if (requireBlink) timeoutMs else min(timeoutMs, 2_200L)
         val elapsed = timestampMs - sessionStartMs
         if (elapsed >= effectiveTimeoutMs && frameCount >= 6) {
             val detail = if (yawSweep < 0.8f && eyeDelta < 0.02f && !sawEyesClosedAfterOpen) {

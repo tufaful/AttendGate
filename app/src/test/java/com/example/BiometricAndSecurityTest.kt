@@ -172,6 +172,19 @@ class BiometricAndSecurityTest {
         )
         val inconsistent = FaceMatcher.aggregateAndValidateEnrollment(mixed, requiredSamples = 5)
         assertTrue(inconsistent is EnrollmentConsistencyResult.Inconsistent)
+
+        val fourGood = List(4) { floatArrayOf(0.99f, 0.015f * it, 0f, 0f) }
+        val fourValid = FaceMatcher.aggregateAndValidateEnrollment(fourGood, requiredSamples = 4)
+        assertTrue(fourValid is EnrollmentConsistencyResult.Valid)
+
+        val fourMixed = listOf(
+            floatArrayOf(1f, 0f, 0f, 0f),
+            floatArrayOf(1f, 0f, 0f, 0f),
+            floatArrayOf(0f, 1f, 0f, 0f),
+            floatArrayOf(1f, 0f, 0f, 0f)
+        )
+        val fourInconsistent = FaceMatcher.aggregateAndValidateEnrollment(fourMixed, requiredSamples = 4)
+        assertTrue(fourInconsistent is EnrollmentConsistencyResult.Inconsistent)
     }
 
     @Test
@@ -202,6 +215,11 @@ class BiometricAndSecurityTest {
             frozenResult = detector.processFrame(11, 0.1f, 0.90f, 0.90f, i * 350L, requireBlink = false)
         }
         assertTrue(frozenResult is LivenessEvaluation.Failed)
+
+        // Two clean frames with natural head micro-parallax (>= 1.25 deg) pass immediately
+        detector.reset()
+        assertTrue(detector.processFrame(12, 0.0f, 0.90f, 0.91f, 0L, requireBlink = false) is LivenessEvaluation.InProgress)
+        assertTrue(detector.processFrame(12, 1.35f, 0.89f, 0.90f, 80L, requireBlink = false) is LivenessEvaluation.Passed)
     }
 
     @Test

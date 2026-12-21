@@ -104,4 +104,30 @@ class ExampleRobolectricTest {
         db.employeeDao().deleteById(emp.id)
         assertTrue(db.faceEnrollmentDao().observeHistoryForEmployee(emp.id).first().isEmpty())
     }
+
+    @Test
+    fun `geometric pre-filter rejects framing and pose errors before bitmap decoding`() {
+        val centered = android.graphics.RectF(0.32f, 0.25f, 0.68f, 0.70f)
+        assertEquals(
+            null,
+            com.example.core.biometric.FaceQualityAnalyzer.evaluateGeometry(
+                faceCount = 1,
+                normalizedBox = centered,
+                headEulerAngleX = 2f,
+                headEulerAngleY = 4f,
+                headEulerAngleZ = 1f
+            )
+        )
+        val tooFar = android.graphics.RectF(0.45f, 0.40f, 0.55f, 0.55f)
+        assertEquals(
+            com.example.core.biometric.QualityIssue.TOO_FAR,
+            com.example.core.biometric.FaceQualityAnalyzer.evaluateGeometry(
+                faceCount = 1,
+                normalizedBox = tooFar,
+                headEulerAngleX = 0f,
+                headEulerAngleY = 0f,
+                headEulerAngleZ = 0f
+            )
+        )
+    }
 }

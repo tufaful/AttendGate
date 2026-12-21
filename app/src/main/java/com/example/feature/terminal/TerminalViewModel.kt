@@ -8,6 +8,7 @@ import com.example.core.audio.VoiceCue
 import com.example.core.audio.VoiceFeedbackController
 import com.example.core.biometric.EnrolledTemplate
 import com.example.core.biometric.FaceEmbeddingEngine
+import com.example.core.biometric.FaceLightingNormalizer
 import com.example.core.biometric.FaceObservation
 import com.example.core.biometric.FaceQualityAnalyzer
 import com.example.core.biometric.FaceQualityResult
@@ -327,6 +328,26 @@ class TerminalViewModel(
         refreshIdleState()
     }
 
+    fun currentQualityThresholds(): QualityThresholds {
+        val cfg = _uiState.value.config
+        return QualityThresholds(
+            minWidthRatio = cfg.minFaceWidthRatio,
+            minMeanLuma = cfg.minBrightnessLuma
+        )
+    }
+
+    fun shouldExtractCropForFrame(trackingId: Int?): Boolean {
+        val snapshot = _uiState.value
+        if (!snapshot.isCameraActive ||
+            snapshot.config.terminalStatus != TerminalStatus.ACTIVE ||
+            !snapshot.hasCameraPermission ||
+            processingPipeline.get()
+        ) {
+            return false
+        }
+        return !sessionTracker.isHoldingOutcome(trackingId, timeProvider.elapsedRealtimeMillis())
+    }
+
     fun onFaceObservation(observation: FaceObservation) {
         val snapshot = _uiState.value
         val crop = observation.alignedFaceBitmap
@@ -456,11 +477,16 @@ class TerminalViewModel(
         _uiState.update { it.copy(terminalState = TerminalState.IDENTIFYING, livenessProgress = 1f) }
         viewModelScope.launch(Dispatchers.Default) {
             var keepLivenessForRetry = false
+            val normalizedCrop = if (cfg.adaptiveLightingEnabled) {
+                runCatching { FaceLightingNormalizer.normalizeBitmap(crop) }.getOrNull() ?: crop
+            } else {
+                crop
+            }
             try {
                 when (
                     val outcome = TerminalFaceProcessor.extractAndMatch(
                         embeddingEngine = embeddingEngine,
-                        crop = crop,
+                        crop = normalizedCrop,
                         normMode = cfg.modelNormalizationMode,
                         cachedTemplates = cachedTemplates,
                         config = cfg,
@@ -489,6 +515,7 @@ class TerminalViewModel(
                     }
                 }
             } finally {
+                if (normalizedCrop !== crop) normalizedCrop.recycle()
                 crop.recycle()
                 if (!keepLivenessForRetry) livenessDetector.reset()
                 processingPipeline.set(false)

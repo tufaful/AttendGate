@@ -1,9 +1,12 @@
 package com.example.feature.enrollment
 
+import android.graphics.Bitmap
 import android.graphics.RectF
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +15,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,21 +43,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.biometric.QualityIssue
 import com.example.core.camera.CameraPreviewSurface
 import com.example.core.camera.FaceCameraAnalyzer
-import com.example.core.database.FaceEnrollmentEntity
+import com.example.core.camera.ScreenFillLightOverlay
+import com.example.core.database.AdminUserEntity
+import com.example.core.database.EmployeeEntity
 import com.example.core.database.EnrollmentStatus
+import com.example.core.database.FaceEnrollmentEntity
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.formatLocalizedAdminRole
 import com.example.core.localization.formatLocalizedDate
 import com.example.core.localization.formatLocalizedTime
 import com.example.core.localization.toBengaliDigits
@@ -56,15 +72,97 @@ import com.example.data.repository.DuplicateFaceOwnerConflict
 import java.time.ZoneId
 
 @Composable
+internal fun EnrollmentEmployeeHeaderCard(
+    employee: EmployeeEntity,
+    currentAdmin: AdminUserEntity?,
+    language: AppLanguage,
+    modifier: Modifier = Modifier
+) {
+    val isBengali = language == AppLanguage.BENGALI
+    val statusColors = LocalTerminalStatusColors.current
+    val empDisplayName = if (isBengali && employee.fullNameBn.isNotBlank()) {
+        employee.fullNameBn
+    } else {
+        employee.fullName
+    }
+    val initials = empDisplayName.trim()
+        .split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+        .ifBlank { employee.employeeCode.take(2) }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, statusColors.border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initials,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = empDisplayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOf(employee.employeeCode, employee.departmentName, employee.designationTitle)
+                        .filter { it.isNotBlank() }
+                        .joinToString("  •  "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isBengali) {
+                        "নিবন্ধনকারী: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role?.let { formatLocalizedAdminRole(it, language) } ?: "—"})"
+                    } else {
+                        "Admin: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role?.let { formatLocalizedAdminRole(it, language) } ?: "—"})"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun EnrollmentCameraViewport(
     useFrontCamera: Boolean,
     analyzer: FaceCameraAnalyzer?,
+    capturing: Boolean,
     observedSceneLuma: Float,
     liveDetectedBox: RectF?,
     adaptiveLighting: Boolean,
     lightBoostEnabled: Boolean,
     sampleCountDisplay: Int,
     requiredSamples: Int,
+    sampleThumbnails: List<Bitmap?>,
     liveTone: EnrollmentLiveTone,
     lastQualityIssue: QualityIssue?,
     guidance: String,
@@ -78,156 +176,348 @@ internal fun EnrollmentCameraViewport(
     val statusColors = LocalTerminalStatusColors.current
     val fillLightActive = lightBoostEnabled && useFrontCamera
     val hudEdgePadding = if (fillLightActive) 24.dp else 12.dp
+    val badgeText = if (capturing) {
+        strings.samplesCaptured(sampleCountDisplay, requiredSamples)
+    } else if (lastQualityIssue == null) {
+        if (isBengali) "লাইভ প্রিভিউ • প্রস্তুত" else "Live Preview • Ready"
+    } else {
+        if (isBengali) "লাইভ প্রিভিউ • মুখ ঠিক করুন" else "Live Preview • Align Face"
+    }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xFF040810),
-        border = if (fillLightActive) {
-            null
-        } else {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f))
-        },
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(340.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .widthIn(max = 620.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            CameraPreviewSurface(
-                useFrontCamera = useFrontCamera,
-                analyzer = analyzer,
-                contentDesc = stringResource(R.string.cd_camera_preview),
-                onCameraBound = {},
-                onCameraError = onCameraError,
-                observedLuma = observedSceneLuma,
-                faceBoxNormalized = liveDetectedBox,
-                adaptiveExposureEnabled = adaptiveLighting,
-                lightBoostEnabled = lightBoostEnabled,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0x99070D17),
-                                Color.Transparent,
-                                Color.Transparent,
-                                Color(0xBB070D17)
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xFF040810),
+            border = if (fillLightActive) {
+                null
+            } else {
+                BorderStroke(
+                    width = 2.dp,
+                    color = if (capturing) MaterialTheme.colorScheme.primary else statusColors.border
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(420.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .testTag("enrollment_camera_viewport")
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                CameraPreviewSurface(
+                    useFrontCamera = useFrontCamera,
+                    analyzer = analyzer,
+                    contentDesc = stringResource(R.string.cd_camera_preview),
+                    onCameraBound = {},
+                    onCameraError = onCameraError,
+                    observedLuma = observedSceneLuma,
+                    faceBoxNormalized = liveDetectedBox,
+                    adaptiveExposureEnabled = adaptiveLighting,
+                    lightBoostEnabled = lightBoostEnabled,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0x99070D17),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color(0xCC070D17)
+                                )
                             )
                         )
-                    )
-            )
-            EnrollmentReticleOverlay(
-                capturedCount = sampleCountDisplay,
-                totalSamples = requiredSamples,
-                liveTone = liveTone,
-                detectedBox = liveDetectedBox,
-                modifier = Modifier.fillMaxSize()
-            )
-            com.example.core.camera.ScreenFillLightOverlay(
-                active = fillLightActive,
-                outerCornerRadius = 20.dp,
-                innerCornerRadius = 24.dp,
-                minThickness = 18.dp,
-                maxThickness = 28.dp,
-                thicknessFraction = 0.075f
-            )
+                )
+                EnrollmentReticleOverlay(
+                    capturedCount = sampleCountDisplay,
+                    totalSamples = requiredSamples,
+                    liveTone = liveTone,
+                    detectedBox = liveDetectedBox,
+                    modifier = Modifier.fillMaxSize()
+                )
+                ScreenFillLightOverlay(
+                    active = fillLightActive,
+                    outerCornerRadius = 22.dp,
+                    innerCornerRadius = 24.dp,
+                    minThickness = 18.dp,
+                    maxThickness = 28.dp,
+                    thicknessFraction = 0.075f
+                )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 26.dp else 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(100.dp),
-                    color = Color(0xCC0B1322),
-                    border = BorderStroke(1.dp, statusColors.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 26.dp else 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.samplesCaptured(sampleCountDisplay, requiredSamples),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(
-                        onClick = onToggleLightBoost,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (lightBoostEnabled) statusColors.warning.copy(alpha = 0.90f)
-                                else Color(0xAA0B1322)
-                            )
-                            .border(1.dp, statusColors.border, CircleShape)
-                            .testTag("enrollment_light_boost_button")
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = Color(0xCC0B1322),
+                        border = BorderStroke(
+                            1.dp,
+                            if (capturing) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else statusColors.border
+                        )
                     ) {
-                        Icon(
-                            imageVector = if (lightBoostEnabled) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                            contentDescription = if (isBengali) "আলো বাড়ান" else "Toggle Light Boost",
-                            tint = if (lightBoostEnabled) Color(0xFF0B1322) else Color.White
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onSwitchCamera,
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(
+                            onClick = onToggleLightBoost,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (lightBoostEnabled) statusColors.warning.copy(alpha = 0.90f)
+                                    else Color(0xAA0B1322)
+                                )
+                                .border(1.dp, statusColors.border, CircleShape)
+                                .testTag("enrollment_light_boost_button")
+                        ) {
+                            Icon(
+                                imageVector = if (lightBoostEnabled) Icons.Filled.LightMode else Icons.Outlined.LightMode,
+                                contentDescription = if (isBengali) "আলো বাড়ান" else "Toggle Light Boost",
+                                tint = if (lightBoostEnabled) Color(0xFF0B1322) else Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = onSwitchCamera,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xAA0B1322))
+                                .border(1.dp, statusColors.border, CircleShape)
+                                .testTag("enrollment_camera_switch_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Cameraswitch,
+                                contentDescription = stringResource(R.string.cd_toggle_camera),
+                                tint = Color.White
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xD80B1322),
+                    border = BorderStroke(1.dp, statusColors.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 26.dp else 12.dp)
+                ) {
+                    Text(
+                        text = guidance,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        EnrollmentSamplePreviewStrip(
+            thumbnails = sampleThumbnails,
+            capturedCount = sampleCountDisplay,
+            capturing = capturing,
+            language = language
+        )
+        EnrollmentStepDotsBar(
+            capturedCount = sampleCountDisplay,
+            totalSamples = requiredSamples,
+            language = language
+        )
+        LinearProgressIndicator(
+            progress = { sampleCountDisplay.toFloat() / requiredSamples },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+        )
+        EnrollmentQualityPills(
+            lastIssue = lastQualityIssue,
+            language = language
+        )
+    }
+}
+
+@Composable
+internal fun EnrollmentConsentSection(
+    employeeCode: String,
+    hasActiveEnrollment: Boolean,
+    confirmReplaceExisting: Boolean,
+    consentChecked: Boolean,
+    isBengali: Boolean,
+    onToggleReplaceExisting: (Boolean) -> Unit,
+    onToggleConsent: (Boolean) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val statusColors = LocalTerminalStatusColors.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hasActiveEnrollment) {
+            Surface(
+                color = statusColors.warningContainer,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, statusColors.warning),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("already_enrolled_notice_card")
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = statusColors.warning)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (isBengali) {
+                                "এই কর্মচারীর ($employeeCode) ইতিমধ্যে সক্রিয় ফেস নিবন্ধন রয়েছে।"
+                            } else {
+                                "$employeeCode already has an active face enrollment."
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = statusColors.warningOnContainer
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xAA0B1322))
-                            .border(1.dp, statusColors.border, CircleShape)
-                            .testTag("enrollment_camera_switch_button")
+                            .fillMaxWidth()
+                            .clickable { onToggleReplaceExisting(!confirmReplaceExisting) }
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Cameraswitch,
-                            contentDescription = stringResource(R.string.cd_toggle_camera),
-                            tint = Color.White
+                        Checkbox(
+                            checked = confirmReplaceExisting,
+                            onCheckedChange = onToggleReplaceExisting,
+                            modifier = Modifier.testTag("enrollment_replace_existing_checkbox")
+                        )
+                        Text(
+                            text = if (isBengali) {
+                                "পুরনো টেমপ্লেট বাতিল করে নতুন করে পুনঃনিবন্ধন করতে চাই"
+                            } else {
+                                "Replace existing active face template (Re-Enroll)"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = statusColors.warningOnContainer
                         )
                     }
                 }
             }
+        }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xD80B1322),
-                border = BorderStroke(1.dp, statusColors.border),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 26.dp else 12.dp)
-            ) {
-                Text(
-                    text = guidance,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, statusColors.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(strings.consentTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(strings.consentBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleConsent(!consentChecked) }
+                ) {
+                    Checkbox(
+                        checked = consentChecked,
+                        onCheckedChange = onToggleConsent,
+                        modifier = Modifier.testTag("enrollment_consent_checkbox")
+                    )
+                    Text(strings.consentAgree, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
+}
 
-    EnrollmentStepDotsBar(
-        capturedCount = sampleCountDisplay,
-        totalSamples = requiredSamples,
-        language = language
-    )
-    LinearProgressIndicator(
-        progress = { sampleCountDisplay.toFloat() / requiredSamples },
+@Composable
+internal fun EnrollmentCompletedCard(
+    frontPreview: Bitmap?,
+    guidance: String,
+    isBengali: Boolean,
+    closeLabel: String,
+    onClose: () -> Unit
+) {
+    val statusColors = LocalTerminalStatusColors.current
+    Surface(
+        color = statusColors.verifiedContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, statusColors.verified),
         modifier = Modifier
             .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(4.dp))
-    )
-    EnrollmentQualityPills(
-        lastIssue = lastQualityIssue,
-        language = language
-    )
+            .testTag("enrollment_completed_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (frontPreview != null && !frontPreview.isRecycled) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    Image(
+                        bitmap = frontPreview.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(CircleShape)
+                            .border(2.5.dp, statusColors.verified, CircleShape)
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = statusColors.verified,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF06110C))
+                    )
+                }
+            } else {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = statusColors.verified,
+                    modifier = Modifier.size(48.dp)
+                )
+            }
+            Text(
+                if (isBengali) "ফেস নিবন্ধন সম্পন্ন হয়েছে" else "Face Enrollment Completed",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                guidance,
+                style = MaterialTheme.typography.bodySmall,
+                color = statusColors.verifiedOnContainer,
+                textAlign = TextAlign.Center
+            )
+            Button(
+                onClick = onClose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(closeLabel)
+            }
+        }
+    }
 }
 
 @Composable

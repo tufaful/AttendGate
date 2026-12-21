@@ -134,8 +134,12 @@ fun TerminalScreen(
             null
         } else {
             FaceCameraAnalyzer(
+                minIntervalMs = 75L,
                 isFrontCamera = state.config.useFrontCamera,
                 adaptiveLightingEnabled = state.config.adaptiveLightingEnabled,
+                prefilterThresholds = viewModel::currentQualityThresholds,
+                shouldExtractCrop = viewModel::shouldExtractCropForFrame,
+                deferLightingNormalization = true,
                 onObservation = viewModel::onFaceObservation,
                 onAnalyzerError = viewModel::onCameraError
             )

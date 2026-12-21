@@ -43,6 +43,22 @@ class ContinuousFaceSessionTracker(
     private var noMatchTrackingId: Int? = null
     private var consecutiveNoMatchCount: Int = 0
 
+    @Synchronized
+    fun isHoldingOutcome(trackingId: Int?, elapsedMs: Long): Boolean {
+        val previousId = lastTrackingId
+        val outcome = lastOutcome ?: return false
+        if (trackingId == null || trackingId != previousId || lastOutcomeAtMs == Long.MIN_VALUE) {
+            return false
+        }
+        val holdMs = lastOutcomeHoldMs ?: when (outcome) {
+            SessionOutcome.SUCCESS -> successHoldMs
+            SessionOutcome.DUPLICATE -> duplicateRecheckIntervalMs
+            SessionOutcome.FAILURE -> failureRetryIntervalMs
+        }
+        return (elapsedMs - lastOutcomeAtMs) in 0L until holdMs
+    }
+
+    @Synchronized
     fun evaluateFaceFrame(trackingId: Int?, elapsedMs: Long): FrameTrackingDecision {
         firstNoFaceAtMs = null
 
@@ -75,6 +91,7 @@ class ContinuousFaceSessionTracker(
      * Requires 2 consecutive NoMatch evaluations for the same tracked face before surfacing
      * an Unknown Face failure banner, preventing single-frame motion blur false rejects.
      */
+    @Synchronized
     fun shouldReportNoMatch(trackingId: Int?, requiredAttempts: Int = 2): Boolean {
         if (trackingId == null) {
             consecutiveNoMatchCount = 0
@@ -94,6 +111,7 @@ class ContinuousFaceSessionTracker(
      * Returns true when consecutive empty frames exceed [noFaceClearDelayMs] and the face session
      * should transition back to idle READY.
      */
+    @Synchronized
     fun onNoFace(elapsedMs: Long): Boolean {
         val started = firstNoFaceAtMs
         if (started == null) {
@@ -107,6 +125,7 @@ class ContinuousFaceSessionTracker(
         return false
     }
 
+    @Synchronized
     fun recordOutcome(
         trackingId: Int?,
         outcome: SessionOutcome,
@@ -122,6 +141,7 @@ class ContinuousFaceSessionTracker(
         consecutiveNoMatchCount = 0
     }
 
+    @Synchronized
     fun shouldPlayVoice(trackingId: Int?, outcome: SessionOutcome, elapsedMs: Long): Boolean {
         if (outcome == SessionOutcome.SUCCESS) {
             lastVoiceTrackingId = trackingId
@@ -143,6 +163,7 @@ class ContinuousFaceSessionTracker(
         return true
     }
 
+    @Synchronized
     fun resetAll() {
         resetTrackingOutcomeOnly()
         lastVoiceTrackingId = null

@@ -60,6 +60,11 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
     private var outputDim: Int = 0
     private var outputDataType: DataType = DataType.FLOAT32
     private var activeModelKey: String = BUNDLED_MODEL_KEY
+    private var reusableInputBuffer: ByteBuffer? = null
+    private var reusableInputCapacity: Int = 0
+    private var reusablePixels: IntArray = IntArray(0)
+    private var reusableFloatOut: Array<FloatArray>? = null
+    private var reusableByteOut: Array<ByteArray>? = null
     private var currentInfo: ModelInfo = ModelInfo(
         isAvailable = false,
         errorReason = "No validated face recognition .tflite model installed."
@@ -373,7 +378,8 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         sha256: String,
         fileSizeBytes: Long
     ): ModelInfo {
-        val options = Interpreter.Options().apply { setNumThreads(2) }
+        val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val options = Interpreter.Options().apply { setNumThreads(cpuThreads) }
         val tflite = Interpreter(modelBuffer, options)
         val inTensor = tflite.getInputTensor(0)
         val inShape = inTensor.shape()
@@ -431,12 +437,14 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
 
             val rawEmbedding = when (outputDataType) {
                 DataType.FLOAT32 -> {
-                    val out = Array(1) { FloatArray(outputDim) }
+                    val out = reusableFloatOut?.takeIf { it[0].size == outputDim }
+                        ?: Array(1) { FloatArray(outputDim) }.also { reusableFloatOut = it }
                     tflite.run(inputBuffer, out)
                     out[0]
                 }
                 DataType.UINT8 -> {
-                    val out = Array(1) { ByteArray(outputDim) }
+                    val out = reusableByteOut?.takeIf { it[0].size == outputDim }
+                        ?: Array(1) { ByteArray(outputDim) }.also { reusableByteOut = it }
                     tflite.run(inputBuffer, out)
                     val q = tflite.getOutputTensor(0).quantizationParams()
                     FloatArray(outputDim) { i -> ((out[0][i].toInt() and 0xFF) - q.zeroPoint) * q.scale }
@@ -463,9 +471,25 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
     ): ByteBuffer {
         val bytesPerChannel = if (dataType == DataType.FLOAT32) 4 else 1
         val totalChannels = height * width * 3
-        val buffer = ByteBuffer.allocateDirect(totalChannels * bytesPerChannel)
-            .order(ByteOrder.nativeOrder())
-        val pixels = IntArray(width * height)
+        val requiredCapacity = totalChannels * bytesPerChannel
+        val existingBuffer = reusableInputBuffer
+        val buffer = if (existingBuffer != null && reusableInputCapacity == requiredCapacity) {
+            existingBuffer.clear()
+            existingBuffer
+        } else {
+            ByteBuffer.allocateDirect(requiredCapacity)
+                .order(ByteOrder.nativeOrder())
+                .also {
+                    reusableInputBuffer = it
+                    reusableInputCapacity = requiredCapacity
+                }
+        }
+        val pixelCount = width * height
+        val pixels = if (reusablePixels.size == pixelCount) {
+            reusablePixels
+        } else {
+            IntArray(pixelCount).also { reusablePixels = it }
+        }
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         if (dataType == DataType.FLOAT32 && normalizationMode == ModelNormalizationMode.FACE_NET_WHITENING) {
             var sum = 0.0
@@ -521,6 +545,11 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
     private fun closeInternal() {
         runCatching { interpreter?.close() }
         interpreter = null
+        reusableInputBuffer = null
+        reusableInputCapacity = 0
+        reusablePixels = IntArray(0)
+        reusableFloatOut = null
+        reusableByteOut = null
     }
 
     companion object {

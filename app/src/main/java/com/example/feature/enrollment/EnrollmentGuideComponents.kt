@@ -1,5 +1,6 @@
 package com.example.feature.enrollment
 
+import android.graphics.Bitmap
 import android.graphics.RectF
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -10,12 +11,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,9 +47,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.biometric.QualityIssue
@@ -61,17 +69,44 @@ enum class EnrollmentLiveTone {
 
 data class EnrollmentStepPrompt(
     val stepNumber: Int,
+    val shortLabelEn: String,
+    val shortLabelBn: String,
     val titleEn: String,
     val titleBn: String,
     val requiresSubtleTurn: Boolean = false
 )
 
 val ENROLLMENT_STEP_PROMPTS = listOf(
-    EnrollmentStepPrompt(1, "Look straight into the guide frame", "ফ্রেমের মাঝখানে সোজা তাকান"),
-    EnrollmentStepPrompt(2, "Hold steady — capturing front angle", "স্থির থাকুন — সামনের নমুনা নেওয়া হচ্ছে"),
-    EnrollmentStepPrompt(3, "Turn face slightly left", "মুখ সামান্য বামে ঘোরান", requiresSubtleTurn = true),
-    EnrollmentStepPrompt(4, "Turn face slightly right", "মুখ সামান্য ডানে ঘোরান", requiresSubtleTurn = true),
-    EnrollmentStepPrompt(5, "Look straight — final sample", "সোজা তাকান — চূড়ান্ত নমুনা")
+    EnrollmentStepPrompt(
+        stepNumber = 1,
+        shortLabelEn = "Front",
+        shortLabelBn = "সামনে",
+        titleEn = "Look straight into the guide frame",
+        titleBn = "ফ্রেমের মাঝখানে সোজা তাকান"
+    ),
+    EnrollmentStepPrompt(
+        stepNumber = 2,
+        shortLabelEn = "Left",
+        shortLabelBn = "বামে",
+        titleEn = "Turn face slightly left",
+        titleBn = "মুখ সামান্য বামে ঘোরান",
+        requiresSubtleTurn = true
+    ),
+    EnrollmentStepPrompt(
+        stepNumber = 3,
+        shortLabelEn = "Right",
+        shortLabelBn = "ডানে",
+        titleEn = "Turn face slightly right",
+        titleBn = "মুখ সামান্য ডানে ঘোরান",
+        requiresSubtleTurn = true
+    ),
+    EnrollmentStepPrompt(
+        stepNumber = 4,
+        shortLabelEn = "Final",
+        shortLabelBn = "চূড়ান্ত",
+        titleEn = "Look straight — final verification",
+        titleBn = "সোজা তাকান — চূড়ান্ত নমুনা"
+    )
 )
 
 fun enrollmentQualityMessage(issue: QualityIssue?, isBengali: Boolean): String {
@@ -86,6 +121,125 @@ fun enrollmentQualityMessage(issue: QualityIssue?, isBengali: Boolean): String {
         QualityIssue.LOW_LIGHT -> if (isBengali) "আলো কম — মুখের দিকে আলো বাড়ান" else "Low light — improve facial lighting"
         QualityIssue.OVEREXPOSED -> if (isBengali) "অতিরিক্ত আলো — তীব্র আলো কমান" else "Too bright — reduce direct glare"
         QualityIssue.BLURRY -> if (isBengali) "ছবি ঝাপসা — নড়াচড়া থামান" else "Image blurry — hold steady"
+    }
+}
+
+@Composable
+fun EnrollmentSamplePreviewStrip(
+    thumbnails: List<Bitmap?>,
+    capturedCount: Int,
+    capturing: Boolean,
+    language: AppLanguage,
+    modifier: Modifier = Modifier
+) {
+    val isBengali = language == AppLanguage.BENGALI
+    val statusColors = LocalTerminalStatusColors.current
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, statusColors.borderSubtle),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("enrollment_sample_preview_strip")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ENROLLMENT_STEP_PROMPTS.forEachIndexed { index, prompt ->
+                val thumb = thumbnails.getOrNull(index)
+                val lockedThumb = if (index < capturedCount && thumb != null && !thumb.isRecycled) thumb else null
+                val isLocked = lockedThumb != null
+                val isActive = capturing && index == capturedCount
+                val borderColor = when {
+                    isLocked -> statusColors.verified
+                    isActive -> MaterialTheme.colorScheme.primary
+                    else -> statusColors.border
+                }
+                val labelColor = when {
+                    isLocked -> statusColors.verified
+                    isActive -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            )
+                            .border(
+                                width = if (isLocked || isActive) 2.dp else 1.dp,
+                                color = borderColor,
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (lockedThumb != null) {
+                            Image(
+                                bitmap = lockedThumb.asImageBitmap(),
+                                contentDescription = if (isBengali) prompt.shortLabelBn else prompt.shortLabelEn,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xCC06110C)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = statusColors.verified,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Face,
+                                    contentDescription = null,
+                                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (isBengali) toBengaliDigits(prompt.stepNumber.toString()) else prompt.stepNumber.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = labelColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (isBengali) prompt.shortLabelBn else prompt.shortLabelEn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = labelColor,
+                        fontWeight = if (isLocked || isActive) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -121,13 +275,12 @@ fun EnrollmentReticleOverlay(
         val w = size.width
         val h = size.height
         val minDim = min(w, h)
-        val ovalWidth = minDim * 0.60f
-        val ovalHeight = minDim * 0.76f
+        val ovalWidth = minDim * 0.62f
+        val ovalHeight = minDim * 0.78f
         val ovalLeft = (w - ovalWidth) * 0.5f
         val ovalTop = (h - ovalHeight) * 0.46f
 
-        // Corner framing brackets around the capture zone
-        val bracketLen = minDim * 0.08f
+        val bracketLen = minDim * 0.085f
         val bracketStroke = 3.dp.toPx()
         val pad = minDim * 0.06f
         val left = (ovalLeft - pad).coerceAtLeast(14f)
@@ -136,20 +289,15 @@ fun EnrollmentReticleOverlay(
         val bottom = (ovalTop + ovalHeight + pad * 0.6f).coerceAtMost(h - 14f)
 
         val bracketColor = activeColor.copy(alpha = 0.85f)
-        // Top-left
         drawLine(bracketColor, Offset(left, top + bracketLen), Offset(left, top), bracketStroke, StrokeCap.Round)
         drawLine(bracketColor, Offset(left, top), Offset(left + bracketLen, top), bracketStroke, StrokeCap.Round)
-        // Top-right
         drawLine(bracketColor, Offset(right - bracketLen, top), Offset(right, top), bracketStroke, StrokeCap.Round)
         drawLine(bracketColor, Offset(right, top), Offset(right, top + bracketLen), bracketStroke, StrokeCap.Round)
-        // Bottom-left
         drawLine(bracketColor, Offset(left, bottom - bracketLen), Offset(left, bottom), bracketStroke, StrokeCap.Round)
         drawLine(bracketColor, Offset(left, bottom), Offset(left + bracketLen, bottom), bracketStroke, StrokeCap.Round)
-        // Bottom-right
         drawLine(bracketColor, Offset(right - bracketLen, bottom), Offset(right, bottom), bracketStroke, StrokeCap.Round)
         drawLine(bracketColor, Offset(right, bottom), Offset(right, bottom - bracketLen), bracketStroke, StrokeCap.Round)
 
-        // Subtle base guide oval
         drawOval(
             color = Color.White.copy(alpha = 0.22f),
             topLeft = Offset(ovalLeft, ovalTop),
@@ -157,8 +305,7 @@ fun EnrollmentReticleOverlay(
             style = Stroke(width = 2.dp.toPx())
         )
 
-        // 5-segment progress arc ring around the oval
-        val segmentGapDeg = 10f
+        val segmentGapDeg = 12f
         val totalSegments = totalSamples.coerceAtLeast(1)
         val segmentSweep = (360f / totalSegments) - segmentGapDeg
         val ringStroke = 5.dp.toPx()
@@ -180,7 +327,6 @@ fun EnrollmentReticleOverlay(
             )
         }
 
-        // Live detected face bounding box indicator
         if (detectedBox != null) {
             val bx = detectedBox.left * w
             val by = detectedBox.top * h
