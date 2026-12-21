@@ -195,7 +195,7 @@ jobs:
   release:
     name: Build Signed Release APK & Publish
     needs: validate-and-debug
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

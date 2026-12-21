@@ -68,7 +68,19 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+  val robolectricDepsPath = robolectricDepsDir.get().asFile.absolutePath
+
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { testTask ->
+        testTask.dependsOn("syncRobolectricDeps")
+        testTask.systemProperty("robolectric.offline", "true")
+        testTask.systemProperty("robolectric.dependency.dir", robolectricDepsPath)
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -87,9 +99,21 @@ ksp {
   arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+val robolectricSdkDeps: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+  isTransitive = false
+}
+
+val syncRobolectricDeps by tasks.registering(Sync::class) {
+  from(robolectricSdkDeps)
+  into(layout.buildDirectory.dir("robolectric-deps"))
+}
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  robolectricSdkDeps(libs.robolectric.android.all.sdk34)
   coreLibraryDesugaring(libs.desugar.jdk.libs)
   implementation(platform(libs.androidx.compose.bom))
   // implementation(platform(libs.firebase.bom))
