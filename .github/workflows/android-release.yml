@@ -6,6 +6,7 @@ on:
       - main
     tags:
       - 'v*.*.*'
+      - 'V*.*.*'
   pull_request:
     branches:
       - main
@@ -210,8 +211,8 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
-            echo "::error::Release tag '$TAG' must match vMAJOR.MINOR.PATCH (e.g., v1.1.0 with MINOR/PATCH 0-99)."
+          if [[ ! "$TAG" =~ ^[vV]([0-9]+)\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
+            echo "::error::Release tag '$TAG' must match vMAJOR.MINOR.PATCH or VMAJOR.MINOR.PATCH (e.g., v1.1.0 with MINOR/PATCH 0-99)."
             exit 1
           fi
           MAJOR="${BASH_REMATCH[1]}"
