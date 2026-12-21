@@ -121,19 +121,19 @@ fun buildTerminalTypography(isBengali: Boolean): Typography {
             letterSpacing = 0.25.sp
         ),
         labelMedium = TextStyle(
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = if (isBengali) NotoBengaliFamily else JetBrainsMonoFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            letterSpacing = 0.5.sp,
+            fontSize = if (isBengali) 12.sp else 11.sp,
+            lineHeight = if (isBengali) 16.sp else 14.sp,
+            letterSpacing = if (isBengali) 0.sp else 0.5.sp,
             fontFeatureSettings = "tnum"
         ),
         labelSmall = TextStyle(
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = if (isBengali) NotoBengaliFamily else JetBrainsMonoFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.sp,
-            lineHeight = 13.sp,
-            letterSpacing = 0.6.sp,
+            fontSize = if (isBengali) 11.sp else 10.sp,
+            lineHeight = if (isBengali) 15.sp else 13.sp,
+            letterSpacing = if (isBengali) 0.sp else 0.6.sp,
             fontFeatureSettings = "tnum"
         )
     )

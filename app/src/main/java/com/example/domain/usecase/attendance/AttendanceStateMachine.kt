@@ -128,10 +128,10 @@ object AttendanceStateMachine {
             }
 
             TerminalPunchMode.OUT_ONLY -> {
-                attendanceDate = when {
-                    sessionOpen && latest != null -> parseDateOrFallback(latest.attendanceDateLocal, candidateDate)
-                    latest != null && latestType == PunchEventType.OUT && latest.attendanceDateLocal == candidateDate.toString() -> candidateDate
-                    else -> candidateDate
+                attendanceDate = if (sessionOpen) {
+                    parseDateOrFallback(latest.attendanceDateLocal, candidateDate)
+                } else {
+                    candidateDate
                 }
                 val dateKey = attendanceDate.toString()
                 val latestForDate = eligiblePunches.firstOrNull { it.attendanceDateLocal == dateKey }
@@ -170,10 +170,10 @@ object AttendanceStateMachine {
                     // updates the effective OUT time instead of opening an unintended second IN.
                     nextType = PunchEventType.OUT
                     attendanceDate = candidateDate
-                    replacedPreviousOutUtcMs = latest!!.captureTimestampUtcMs
+                    replacedPreviousOutUtcMs = latest.captureTimestampUtcMs
                 } else {
                     val minGapSeconds = policy.minInToOutGapMinutes.coerceIn(0, 720).toLong() * 60L
-                    if (sessionOpen && latest != null && latestType == PunchEventType.IN && minGapSeconds > 0L && elapsedSeconds in 0 until minGapSeconds) {
+                    if (sessionOpen && latestType == PunchEventType.IN && minGapSeconds > 0L && elapsedSeconds in 0 until minGapSeconds) {
                         return PunchDecision.DuplicateRejected(
                             previousEventType = PunchEventType.IN,
                             previousTimestampUtcMs = latest.captureTimestampUtcMs,
@@ -195,11 +195,11 @@ object AttendanceStateMachine {
                         latestType == PunchEventType.BREAK_OUT -> PunchEventType.BREAK_IN
                         latestType == PunchEventType.IN && shift?.breakEnabled == true -> {
                             val existingBreaksToday = eligiblePunches.count {
-                                it.attendanceDateLocal == latest!!.attendanceDateLocal &&
+                                it.attendanceDateLocal == latest.attendanceDateLocal &&
                                     it.eventType == PunchEventType.BREAK_OUT.name
                             }
                             val shiftEndZdt = computeShiftWindow(
-                                parseDateOrFallback(latest!!.attendanceDateLocal, candidateDate),
+                                parseDateOrFallback(latest.attendanceDateLocal, candidateDate),
                                 shift,
                                 zone
                             ).second
@@ -212,7 +212,7 @@ object AttendanceStateMachine {
                         }
                         else -> PunchEventType.OUT
                     }
-                    attendanceDate = if (sessionOpen && latest != null) {
+                    attendanceDate = if (sessionOpen) {
                         parseDateOrFallback(latest.attendanceDateLocal, candidateDate)
                     } else {
                         candidateDate

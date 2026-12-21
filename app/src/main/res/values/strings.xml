@@ -1,82 +1,9 @@
 <resources>
     <string name="app_name">AttendGate</string>
-    <string name="terminal_subtitle">BIOMETRIC ATTENDANCE TERMINAL</string>
     <string name="cd_app_logo">AttendGate Terminal Logo</string>
     <string name="cd_admin_lock">Open Administrator Console</string>
-    <string name="cd_language_switch">Switch Language</string>
     <string name="cd_back">Navigate Back</string>
     <string name="cd_employee_photo">Employee Photograph</string>
     <string name="cd_camera_preview">Live Front Camera Preview</string>
-    <string name="cd_qr_code">Employee Attendance QR Code</string>
     <string name="cd_toggle_camera">Switch Camera Lens</string>
-
-    <!-- Statuses -->
-    <string name="status_local_db">LOCAL DB</string>
-    <string name="status_kiosk_active">KIOSK LOCKED</string>
-
-    <!-- Terminal States -->
-    <string name="state_initializing">INITIALIZING</string>
-    <string name="state_initializing_hint">Starting camera and biometric verification engine…</string>
-    <string name="state_ready">READY</string>
-    <string name="state_ready_hint">Step in front of the camera and look straight ahead</string>
-    <string name="state_face_detected">FACE DETECTED</string>
-    <string name="state_face_detected_hint">Hold still inside the alignment frame</string>
-    <string name="state_quality_check">QUALITY CHECK</string>
-    <string name="state_quality_check_hint">Checking framing, head angle, and lighting…</string>
-    <string name="state_liveness_check">LIVENESS CHECK</string>
-    <string name="state_liveness_check_hint">Blink naturally or turn slightly to verify presence</string>
-    <string name="state_identifying">IDENTIFYING</string>
-    <string name="state_identifying_hint">Matching encrypted biometric template…</string>
-    <string name="state_employee_found">EMPLOYEE FOUND</string>
-    <string name="state_employee_found_hint">Identity verified</string>
-    <string name="state_punch_processing">RECORDING PUNCH</string>
-    <string name="state_punch_processing_hint">Determining shift state and saving immutable record…</string>
-    <string name="state_punch_success">ATTENDANCE RECORDED</string>
-    <string name="state_unknown_face">FACE NOT RECOGNIZED</string>
-    <string name="state_liveness_failed">LIVENESS FAILED</string>
-    <string name="state_duplicate_punch">DUPLICATE PUNCH</string>
-    <string name="state_device_error">DEVICE ERROR</string>
-
-    <!-- Failure Messages -->
-    <string name="err_unknown_face">Face not recognized.</string>
-    <string name="err_multiple_faces">Multiple faces detected.</string>
-    <string name="err_move_closer">Please move closer.</string>
-    <string name="err_move_back">Please step slightly back.</string>
-    <string name="err_center_face">Center your face inside the frame.</string>
-    <string name="err_look_straight">Please look straight at the camera.</string>
-    <string name="err_improve_lighting">Improve lighting.</string>
-    <string name="err_liveness_failed">Liveness verification failed.</string>
-    <string name="err_enrollment_unavailable">Employee enrollment unavailable.</string>
-    <string name="err_model_unavailable">Biometric recognition model not installed. Use PIN, QR, or Admin Approval, or import a validated TFLite face model in Admin › Settings.</string>
-    <string name="err_duplicate_punch">Attendance already recorded.</string>
-    <string name="err_camera_permission">Camera access is required for live face verification and QR scanning.</string>
-    <string name="grant_camera_permission">Enable Camera</string>
-
-    <!-- Actions & Fallbacks -->
-    <string name="action_pin">PIN</string>
-    <string name="action_qr">QR Code</string>
-    <string name="action_approval">Admin Assist</string>
-    <string name="action_admin">Admin</string>
-    <string name="action_retry">Scan Again</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="action_confirm">Confirm</string>
-    <string name="action_save">Save</string>
-    <string name="action_delete">Delete</string>
-    <string name="action_close">Close</string>
-
-    <!-- Stats -->
-    <string name="stat_present">Present</string>
-    <string name="stat_punches">Punches</string>
-    <string name="stat_late">Late</string>
-    <string name="stat_enrolled">Enrolled</string>
-    <string name="last_punch_label">LAST VERIFIED PUNCH</string>
-    <string name="no_punches_today">No punches recorded today</string>
-
-    <!-- Punch types -->
-    <string name="punch_in">CHECK IN</string>
-    <string name="punch_out">CHECK OUT</string>
-    <string name="punch_break_out">BREAK OUT</string>
-    <string name="punch_break_in">BREAK IN</string>
-    <string name="returning_ready">Returning to ready in %1$ds</string>
-    <string name="status_saved_locally">Saved Locally</string>
 </resources>

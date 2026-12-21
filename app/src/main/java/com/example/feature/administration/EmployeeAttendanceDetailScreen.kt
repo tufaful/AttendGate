@@ -23,10 +23,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,8 +57,10 @@ import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.formatLocalizedDate
-import java.time.Instant
-import java.time.ZoneId
+import com.example.core.localization.formatLocalizedNumber
+import com.example.core.localization.formatLocalizedPunchType
+import com.example.core.localization.formatLocalizedTime
+import com.example.core.localization.formatLocalizedVerificationMethod
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,10 +107,13 @@ fun EmployeeAttendanceDetailScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = strings.cancel
+                                contentDescription = stringResource(R.string.cd_back)
                             )
                         }
                     }
@@ -171,8 +176,10 @@ fun EmployeeAttendanceDetailScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val staffFallback = if (isBn) "কর্মী" else "Staff"
+                                val generalFallback = if (isBn) "সাধারণ" else "General"
                                 Text(
-                                    text = "${employee.designationTitle.ifBlank { "Staff" }} • ${employee.departmentName.ifBlank { "General" }}",
+                                    text = "${employee.designationTitle.ifBlank { staffFallback }} • ${employee.departmentName.ifBlank { generalFallback }}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -218,10 +225,28 @@ fun EmployeeAttendanceDetailScreen(
                     val punchDateLabel = remember(punch.captureTimestampUtcMs, zone, language) {
                         formatLocalizedDate(punch.captureTimestampUtcMs, zone, language)
                     }
-                    val punchTimeIso = remember(punch.captureTimestampUtcMs, zone) {
-                        Instant.ofEpochMilli(punch.captureTimestampUtcMs).atZone(zone).toLocalTime().withNano(0).toString()
+                    val punchTimeText = remember(punch.captureTimestampUtcMs, zone, language) {
+                        formatLocalizedTime(punch.captureTimestampUtcMs, zone, language, withSeconds = true)
                     }
-                    val isIn = punch.eventType == PunchEventType.IN.name
+                    val isIn = punch.eventType == PunchEventType.IN.name || punch.eventType == PunchEventType.BREAK_IN.name
+                    val isBreakOut = punch.eventType == PunchEventType.BREAK_OUT.name
+                    val punchAccent = when {
+                        isIn -> statusColors.verified
+                        isBreakOut -> statusColors.warning
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    val punchBg = when {
+                        isIn -> statusColors.verified.copy(alpha = 0.16f)
+                        isBreakOut -> statusColors.warning.copy(alpha = 0.16f)
+                        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    }
+                    val punchIcon = when {
+                        isIn -> Icons.Filled.CheckCircle
+                        isBreakOut -> Icons.Filled.PendingActions
+                        else -> Icons.Filled.Schedule
+                    }
+                    val typeLabel = formatLocalizedPunchType(punch.eventType, strings)
+                    val methodLabel = formatLocalizedVerificationMethod(punch.verificationMethod, strings)
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -238,14 +263,14 @@ fun EmployeeAttendanceDetailScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isIn) statusColors.verified.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                color = punchBg,
                                 modifier = Modifier.size(42.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = if (isIn) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+                                        imageVector = punchIcon,
                                         contentDescription = null,
-                                        tint = if (isIn) statusColors.verified else MaterialTheme.colorScheme.primary,
+                                        tint = punchAccent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -257,34 +282,36 @@ fun EmployeeAttendanceDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (isIn) (if (isBn) "ইন (প্রবেশ)" else "IN") else (if (isBn) "আউট (প্রস্থান)" else "OUT"),
+                                        text = typeLabel,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isIn) statusColors.verified else MaterialTheme.colorScheme.primary
+                                        color = punchAccent
                                     )
                                     Text(
-                                        text = punchTimeIso,
+                                        text = punchTimeText,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "$punchDateLabel • ${punch.verificationMethod}",
+                                    text = "$punchDateLabel • $methodLabel",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (punch.isLate && isIn) {
+                                if (punch.isLate && punch.eventType == PunchEventType.IN.name) {
                                     Spacer(Modifier.height(4.dp))
+                                    val lateDigits = formatLocalizedNumber(punch.lateMinutes, language)
                                     StatusBadge(
-                                        text = if (isBn) "দেরি (${punch.lateMinutes}মি)" else "Late (${punch.lateMinutes}m)",
+                                        text = if (isBn) "দেরি ($lateDigits মি.)" else "Late ($lateDigits m)",
                                         color = statusColors.warning
                                     )
                                 }
-                                if (punch.isEarlyLeave && !isIn) {
+                                if (punch.isEarlyLeave && punch.eventType == PunchEventType.OUT.name) {
                                     Spacer(Modifier.height(4.dp))
+                                    val earlyDigits = formatLocalizedNumber(punch.earlyLeaveMinutes, language)
                                     StatusBadge(
-                                        text = if (isBn) "আগে প্রস্থান (${punch.earlyLeaveMinutes}মি)" else "Early Leave (${punch.earlyLeaveMinutes}m)",
+                                        text = if (isBn) "আগে প্রস্থান ($earlyDigits মি.)" else "Early Leave ($earlyDigits m)",
                                         color = statusColors.warning
                                     )
                                 }

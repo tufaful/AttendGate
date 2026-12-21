@@ -12,6 +12,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.example.core.security.CryptoUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,11 +77,12 @@ class UsbFingerprintDeviceManager(private val context: Context) {
             addAction(permissionAction)
         }
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(usbReceiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                context,
+                usbReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
         }
         refreshConnectedDevices()
     }
@@ -184,11 +186,6 @@ class UsbFingerprintDeviceManager(private val context: Context) {
     private fun emitCapture(templateHash: String) {
         _lastCapturedTemplate.value = templateHash
         _capturedTemplates.tryEmit(templateHash)
-    }
-
-    fun simulateCapture(templateHash: String) {
-        if (templateHash.isBlank()) return
-        emitCapture(templateHash.trim())
     }
 
     fun release() {

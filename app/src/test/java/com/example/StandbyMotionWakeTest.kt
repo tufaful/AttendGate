@@ -69,6 +69,33 @@ class StandbyMotionWakeTest {
     }
 
     @Test
+    fun `proximity sensor ignores invalid values and handles binary and analog ranges accurately`() {
+        val evaluator = StandbyWakeEvaluator(settlingCooldownMs = 500L)
+        evaluator.arm(elapsedNowMs = 0L)
+
+        // Invalid readings never observe FAR or trigger wake
+        assertFalse(evaluator.onProximity(distanceCm = Float.NaN, maxRangeCm = 5.0f, elapsedNowMs = 1_000L))
+        assertFalse(evaluator.onProximity(distanceCm = -1.0f, maxRangeCm = 5.0f, elapsedNowMs = 1_100L))
+        assertFalse(evaluator.onProximity(distanceCm = 0.0f, maxRangeCm = 0.0f, elapsedNowMs = 1_200L))
+        assertFalse(evaluator.onProximity(distanceCm = 0.0f, maxRangeCm = Float.POSITIVE_INFINITY, elapsedNowMs = 1_300L))
+
+        // Binary sensor with maxRange = 0.5f: FAR at 0.5f, NEAR at 0.0f (cutoff 0.25f)
+        assertFalse(evaluator.onProximity(distanceCm = 0.5f, maxRangeCm = 0.5f, elapsedNowMs = 1_400L))
+        assertTrue(evaluator.onProximity(distanceCm = 0.0f, maxRangeCm = 0.5f, elapsedNowMs = 1_600L))
+
+        // Re-arm and verify binary sensor with maxRange = 1.0f (cutoff 0.5f)
+        evaluator.arm(elapsedNowMs = 2_000L)
+        assertFalse(evaluator.onProximity(distanceCm = 1.0f, maxRangeCm = 1.0f, elapsedNowMs = 2_600L))
+        assertTrue(evaluator.onProximity(distanceCm = 0.0f, maxRangeCm = 1.0f, elapsedNowMs = 2_800L))
+
+        // Re-arm and verify analog sensor with maxRange = 8.0f (cutoff capped at 5.0f)
+        evaluator.arm(elapsedNowMs = 3_000L)
+        assertFalse(evaluator.onProximity(distanceCm = 8.0f, maxRangeCm = 8.0f, elapsedNowMs = 3_600L))
+        assertFalse(evaluator.onProximity(distanceCm = 5.5f, maxRangeCm = 8.0f, elapsedNowMs = 3_700L))
+        assertTrue(evaluator.onProximity(distanceCm = 3.2f, maxRangeCm = 8.0f, elapsedNowMs = 3_900L))
+    }
+
+    @Test
     fun `inactivity watchdog sleeps at exact 10s no-face mark and resets during active face or banner`() {
         val watchdog = StandbyInactivityWatchdog(defaultTimeoutMs = 10_000L)
         watchdog.onWake(elapsedNowMs = 10_000L)

@@ -36,7 +36,7 @@ class MasterBackupManager(private val context: Context) {
 
     fun readBytesFromUri(uri: Uri): ByteArray {
         return appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readBytes()
+            val bytes = readStreamBounded(stream, MAX_BACKUP_FILE_BYTES, "Master Backup file exceeds 64 MB limit.")
             require(bytes.isNotEmpty()) { "Selected Master Backup file is empty." }
             bytes
         } ?: error("Unable to open selected Master Backup file.")
@@ -110,7 +110,7 @@ class MasterBackupManager(private val context: Context) {
         val dest = File(dir, "avatar_${java.util.UUID.randomUUID()}.jpg")
         val decodedBytes = runCatching {
             appContext.contentResolver.openInputStream(sourceUri)?.use { stream ->
-                val raw = stream.readBytes()
+                val raw = readStreamBounded(stream, MAX_PHOTO_INPUT_BYTES, "Image exceeds 12 MB limit.")
                 if (raw.isEmpty()) return@use null
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
@@ -150,6 +150,31 @@ class MasterBackupManager(private val context: Context) {
             if (candidate.canonicalPath.startsWith(ownedRoot) && candidate.exists()) {
                 candidate.delete()
             }
+        }
+    }
+
+    companion object {
+        private const val MAX_BACKUP_FILE_BYTES = 64 * 1024 * 1024
+        private const val MAX_PHOTO_INPUT_BYTES = 12 * 1024 * 1024
+
+        internal fun readStreamBounded(
+            stream: java.io.InputStream,
+            maxBytes: Int,
+            limitMessage: String
+        ): ByteArray {
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException(limitMessage)
+                }
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
         }
     }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,15 +20,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.PendingActions
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -50,22 +51,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.database.AdminPermission
 import com.example.core.database.CorrectionStatus
 import com.example.core.database.PunchEventType
-import com.example.core.database.VerificationMethod
 import com.example.core.database.VerificationStatus
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.formatLocalizedCorrectionStatus
+import com.example.core.localization.formatLocalizedDateText
+import com.example.core.localization.formatLocalizedMinutesBadge
+import com.example.core.localization.formatLocalizedNumber
+import com.example.core.localization.formatLocalizedPunchType
 import com.example.core.localization.formatLocalizedTime
+import com.example.core.localization.formatLocalizedVerificationMethod
 import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
     val strings = LocalAppStrings.current
@@ -139,7 +145,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
         if (subTab == 0) {
             if (state.recentPunches.isEmpty()) {
                 ExecutiveEmptyState(
-                    icon = Icons.Filled.FactCheck,
+                    icon = Icons.AutoMirrored.Filled.FactCheck,
                     title = strings.noPunchesRecorded,
                     subtitle = if (isBn) "টার্মিনাল থেকে কর্মীরা পাঞ্চ করলে এখানে রেকর্ড দেখা যাবে।" else "Recorded employee punches from the kiosk terminal will appear here.",
                     modifier = Modifier.fillMaxSize()
@@ -151,19 +157,8 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                 ) {
                     items(state.recentPunches, key = { it.eventUuid }) { p ->
                         val isIn = p.eventType == PunchEventType.IN.name || p.eventType == PunchEventType.BREAK_IN.name
-                        val typeLabel = when (p.eventType) {
-                            PunchEventType.IN.name -> strings.checkIn
-                            PunchEventType.OUT.name -> strings.checkOut
-                            PunchEventType.BREAK_OUT.name -> strings.breakOut
-                            else -> strings.breakIn
-                        }
-                        val methodLabel = when (p.verificationMethod) {
-                            VerificationMethod.FACE.name -> strings.methodFace
-                            VerificationMethod.FINGERPRINT.name -> strings.methodFingerprint
-                            VerificationMethod.PIN.name -> strings.methodPin
-                            VerificationMethod.QR.name -> strings.methodQr
-                            else -> strings.methodAdminApproval
-                        }
+                        val typeLabel = formatLocalizedPunchType(p.eventType, strings)
+                        val methodLabel = formatLocalizedVerificationMethod(p.verificationMethod, strings)
                         val empDisplayName = if (isBn && p.employeeNameBnSnapshot.isNotBlank()) {
                             p.employeeNameBnSnapshot
                         } else {
@@ -194,7 +189,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${p.attendanceDateLocal}  •  ${formatLocalizedTime(p.captureTimestampUtcMs, zone, language)}  •  $methodLabel",
+                                        text = "${formatLocalizedDateText(p.attendanceDateLocal, language)}  •  ${formatLocalizedTime(p.captureTimestampUtcMs, zone, language)}  •  $methodLabel",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -208,9 +203,25 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                             if (p.verificationStatus == VerificationStatus.ADMIN_APPROVED.name) {
                                                 StatusBadge(if (isBn) "অ্যাডমিন অনুমোদিত" else "ADMIN APPROVED", statusColors.info)
                                             }
-                                            if (p.isLate) StatusBadge(if (isBn) "বিলম্ব +${p.lateMinutes}মি." else "LATE +${p.lateMinutes}m", statusColors.warning)
-                                            if (p.overtimeMinutes > 0) StatusBadge("OT +${p.overtimeMinutes}m", statusColors.verified)
-                                            if (p.clockDriftFlagged) StatusBadge("DRIFT ${p.clockDriftSeconds}s", statusColors.danger)
+                                            if (p.isLate) {
+                                                StatusBadge(
+                                                    formatLocalizedMinutesBadge("LATE", "বিলম্ব", p.lateMinutes, language),
+                                                    statusColors.warning
+                                                )
+                                            }
+                                            if (p.overtimeMinutes > 0) {
+                                                StatusBadge(
+                                                    formatLocalizedMinutesBadge("OT", "ওটি", p.overtimeMinutes, language),
+                                                    statusColors.verified
+                                                )
+                                            }
+                                            if (p.clockDriftFlagged) {
+                                                val driftDigits = formatLocalizedNumber(p.clockDriftSeconds, language)
+                                                StatusBadge(
+                                                    if (isBn) "ঘড়ির পার্থক্য $driftDigits সে." else "DRIFT ${driftDigits}s",
+                                                    statusColors.danger
+                                                )
+                                            }
                                             if (p.correctionReferenceId != null) StatusBadge(if (isBn) "সংশোধন" else "CORRECTION", statusColors.info)
                                         }
                                     }
@@ -263,7 +274,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                         modifier = Modifier.weight(1f)
                                     )
                                     StatusBadge(
-                                        text = c.status,
+                                        text = formatLocalizedCorrectionStatus(c.status, language),
                                         color = when (c.status) {
                                             CorrectionStatus.APPROVED.name -> statusColors.verified
                                             CorrectionStatus.REJECTED.name -> statusColors.danger
@@ -271,11 +282,13 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                         }
                                     )
                                 }
+                                val requestedTypeLabel = formatLocalizedPunchType(c.requestedEventType, strings)
+                                val dateText = formatLocalizedDateText(c.attendanceDateLocal, language)
                                 Text(
                                     text = if (isBn) {
-                                        "অনুরোধ: ${c.requestedEventType} • ${c.attendanceDateLocal} ($timeText)"
+                                        "অনুরোধ: $requestedTypeLabel • $dateText ($timeText)"
                                     } else {
-                                        "Requested: ${c.requestedEventType} on ${c.attendanceDateLocal} at $timeText"
+                                        "Requested: $requestedTypeLabel on $dateText at $timeText"
                                     },
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -318,32 +331,21 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
 
     if (showCorrectionDialog) {
         var selectedEmp by remember { mutableStateOf(state.employees.first()) }
-        var empQuery by remember { mutableStateOf("") }
+        var showEmpPicker by remember { mutableStateOf(false) }
         var dateStr by remember { mutableStateOf(LocalDate.now(zone).toString()) }
         var type by remember { mutableStateOf(PunchEventType.OUT) }
-        var hourStr by remember { mutableStateOf("18") }
-        var minStr by remember { mutableStateOf("00") }
+        var hour by remember { mutableIntStateOf(18) }
+        var minute by remember { mutableIntStateOf(0) }
         var reason by remember { mutableStateOf("") }
-        val filteredEmployees = remember(state.employees, empQuery, selectedEmp.id) {
-            val q = empQuery.trim().lowercase()
-            if (q.isEmpty()) {
-                state.employees
-            } else {
-                state.employees.filter { e ->
-                    e.id == selectedEmp.id ||
-                        e.employeeCode.lowercase().contains(q) ||
-                        e.fullName.lowercase().contains(q) ||
-                        e.fullNameBn.contains(q)
-                }
-            }
-        }
+        val selectedEmpName = if (isBn && selectedEmp.fullNameBn.isNotBlank()) selectedEmp.fullNameBn else selectedEmp.fullName
+        val isReasonShort = reason.trim().length < 4
 
         AlertDialog(
             onDismissRequest = { showCorrectionDialog = false },
             title = { Text(strings.manualCorrection) },
             text = {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 ) {
                     Text(
@@ -355,61 +357,94 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
-                        value = empQuery,
-                        onValueChange = { empQuery = it.take(40) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        placeholder = { Text(if (isBn) "কর্মী খুঁজুন (নাম বা আইডি)…" else "Search employee (name or ID)…") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    OutlinedButton(
+                        onClick = { showEmpPicker = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
                     ) {
-                        filteredEmployees.forEach { e ->
-                            val label = "${e.employeeCode} • ${if (isBn && e.fullNameBn.isNotBlank()) e.fullNameBn else e.fullName}"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PersonSearch,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isBn) "নির্বাচিত কর্মচারী" else "Selected Employee",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${selectedEmp.employeeCode} • $selectedEmpName",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (isBn) "পাঞ্চের ধরন" else "Punch Type",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            PunchEventType.IN,
+                            PunchEventType.OUT,
+                            PunchEventType.BREAK_OUT,
+                            PunchEventType.BREAK_IN
+                        ).forEach { t ->
                             FilterChip(
-                                selected = selectedEmp.id == e.id,
-                                onClick = { selectedEmp = e },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                selected = type == t,
+                                onClick = { type = t },
+                                label = { Text(formatLocalizedPunchType(t.name, strings)) },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(PunchEventType.IN, PunchEventType.OUT).forEach { t ->
-                            FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.name) })
-                        }
-                    }
-                    OutlinedTextField(
-                        value = dateStr,
-                        onValueChange = { dateStr = it.take(10) },
-                        label = { Text(if (isBn) "তারিখ (yyyy-MM-dd)" else "Date (yyyy-MM-dd)") },
-                        singleLine = true
+                    DatePickerButtonField(
+                        label = if (isBn) "তারিখ" else "Date",
+                        isoDate = dateStr,
+                        onDateSelected = { dateStr = it },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = hourStr,
-                            onValueChange = { if (it.all(Char::isDigit) && it.length <= 2) hourStr = it },
-                            label = { Text(if (isBn) "ঘণ্টা (0-23)" else "Hour (0-23)") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        OutlinedTextField(
-                            value = minStr,
-                            onValueChange = { if (it.all(Char::isDigit) && it.length <= 2) minStr = it },
-                            label = { Text(if (isBn) "মিনিট (0-59)" else "Min (0-59)") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                    }
+                    TimePickerButtonField(
+                        label = if (isBn) "পাঞ্চের সময়" else "Punch Time",
+                        hour = hour,
+                        minute = minute,
+                        onTimeSelected = { h, m ->
+                            hour = h
+                            minute = m
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     OutlinedTextField(
                         value = reason,
                         onValueChange = { reason = it.take(160) },
                         label = { Text(strings.reasonLabel) },
-                        singleLine = true
+                        supportingText = if (isReasonShort) {
+                            {
+                                Text(
+                                    if (isBn) "কমপক্ষে ৪ অক্ষরের কারণ লিখুন।"
+                                    else "Enter a reason (at least 4 characters)."
+                                )
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
@@ -417,14 +452,29 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                 Button(
                     onClick = {
                         viewModel.requestCorrection(
-                            selectedEmp, dateStr, type,
-                            hourStr.toIntOrNull() ?: 9, minStr.toIntOrNull() ?: 0, reason
+                            selectedEmp, dateStr, type, hour, minute, reason.trim()
                         ) { showCorrectionDialog = false }
                     },
-                    enabled = reason.trim().length >= 4
+                    enabled = !isReasonShort,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text(strings.submit) }
             },
-            dismissButton = { TextButton(onClick = { showCorrectionDialog = false }) { Text(strings.cancel) } }
+            dismissButton = {
+                TextButton(
+                    onClick = { showCorrectionDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(strings.cancel) }
+            }
         )
+
+        if (showEmpPicker) {
+            EmployeePickerDialog(
+                employees = state.employees,
+                selectedEmployeeId = selectedEmp.id,
+                includeAllOption = false,
+                onSelect = { picked -> if (picked != null) selectedEmp = picked },
+                onDismiss = { showEmpPicker = false }
+            )
+        }
     }
 }

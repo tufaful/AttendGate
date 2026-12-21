@@ -34,7 +34,7 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
@@ -82,14 +82,9 @@ import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.formatLocalizedAdminRole
 import com.example.core.localization.toBengaliDigits
 
-private data class AdminNavEntry(
-    val section: AdminSection,
-    val label: String,
-    val icon: ImageVector,
-    val subtitle: String = ""
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +102,7 @@ fun AdminShellScreen(
     val statusColors = LocalTerminalStatusColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
 
     fun fmtNum(n: Int): String = if (isBn) toBengaliDigits(n.toString()) else n.toString()
 
@@ -114,11 +110,9 @@ fun AdminShellScreen(
         when {
             state.selectedEmployeeForAttendance != null -> viewModel.selectEmployeeForAttendance(null)
             showMoreSheet -> showMoreSheet = false
+            showExitConfirm -> showExitConfirm = false
             state.selectedSection != AdminSection.OVERVIEW -> viewModel.selectSection(AdminSection.OVERVIEW)
-            else -> {
-                viewModel.logoutAdmin()
-                onExitAdmin()
-            }
+            else -> showExitConfirm = true
         }
     }
 
@@ -144,7 +138,7 @@ fun AdminShellScreen(
     val primaryNavItems = listOf(
         AdminNavEntry(AdminSection.OVERVIEW, strings.navOverview, Icons.Filled.Dashboard),
         AdminNavEntry(AdminSection.EMPLOYEES, strings.navEmployees, Icons.Filled.People),
-        AdminNavEntry(AdminSection.ATTENDANCE, strings.navAttendance, Icons.Filled.FactCheck),
+        AdminNavEntry(AdminSection.ATTENDANCE, strings.navAttendance, Icons.AutoMirrored.Filled.FactCheck),
         AdminNavEntry(AdminSection.REPORTS, strings.navReports, Icons.Filled.Assessment)
     )
     val secondaryNavItems = listOf(
@@ -231,7 +225,7 @@ fun AdminShellScreen(
                                     )
                                     state.currentAdmin?.let { admin ->
                                         Text(
-                                            text = "${admin.fullName} • ${admin.role}",
+                                            text = "${admin.fullName} • ${formatLocalizedAdminRole(admin.role, language)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
@@ -418,135 +412,34 @@ fun AdminShellScreen(
     }
 
     if (showMoreSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showMoreSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = if (isBn) "আরও ব্যবস্থাপনা ও সেটিংস" else "Management & Configuration",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                )
-                secondaryNavItems.forEach { item ->
-                    val selected = state.selectedSection == item.section
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                            else statusColors.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                viewModel.selectSection(item.section)
-                                showMoreSheet = false
-                            }
-                            .testTag("admin_tab_${item.section.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.label,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (item.subtitle.isNotBlank()) {
-                                    Text(
-                                        text = item.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(
-                    color = statusColors.borderSubtle,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = statusColors.warningContainer.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, statusColors.warning.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            showMoreSheet = false
-                            viewModel.logoutAdmin()
-                            onExitAdmin()
-                        }
-                        .testTag("admin_more_exit_button")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = null,
-                            tint = statusColors.warning
-                        )
-                        Text(
-                            text = strings.signOut,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = statusColors.warningOnContainer
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+        AdminMoreBottomSheet(
+            isBn = isBn,
+            selectedSection = state.selectedSection,
+            secondaryNavItems = secondaryNavItems,
+            onDismiss = { showMoreSheet = false },
+            onSelectSection = viewModel::selectSection,
+            onExitAdmin = {
+                viewModel.logoutAdmin()
+                onExitAdmin()
             }
-        }
+        )
+    }
+
+    if (showExitConfirm) {
+        ConfirmActionDialog(
+            title = strings.exitAdminConfirmTitle,
+            body = strings.exitAdminConfirmBody,
+            confirmLabel = strings.signOut,
+            icon = Icons.AutoMirrored.Filled.Logout,
+            accentColor = statusColors.warning,
+            confirmContentColor = MaterialTheme.colorScheme.onTertiary,
+            onConfirm = {
+                showExitConfirm = false
+                viewModel.logoutAdmin()
+                onExitAdmin()
+            },
+            onDismiss = { showExitConfirm = false }
+        )
     }
 }
 

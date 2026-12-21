@@ -93,9 +93,9 @@ object DailyAttendanceAggregator {
                 0
             }
             val isLate = firstIn?.isLate == true
-            val lateMinutes = if (isLate) firstIn?.lateMinutes ?: 0 else 0
+            val lateMinutes = if (isLate) firstIn.lateMinutes else 0
             val isEarlyLeave = lastOut?.isEarlyLeave == true
-            val earlyLeaveMinutes = if (isEarlyLeave) lastOut?.earlyLeaveMinutes ?: 0 else 0
+            val earlyLeaveMinutes = if (isEarlyLeave) lastOut.earlyLeaveMinutes else 0
             val overtimeMinutes = lastOut?.overtimeMinutes ?: 0
             val outUpdateCount = (outs.size - 1).coerceAtLeast(0)
 

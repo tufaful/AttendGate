@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HealthAndSafety
@@ -110,361 +109,6 @@ private enum class EmployeeFilter {
     INACTIVE
 }
 
-@Composable
-fun OverviewTab(state: AdminUiState, viewModel: AdminViewModel) {
-    val strings = LocalAppStrings.current
-    val language = LocalAppLanguage.current
-    val isBn = language == AppLanguage.BENGALI
-    val statusColors = LocalTerminalStatusColors.current
-    val zone = remember(state.config.organizationTimezone) {
-        ClockIntegrityTracker.safeZoneId(state.config.organizationTimezone)
-    }
-    val today = remember(zone) { LocalDate.now(zone).toString() }
-    val todayDateLabel = remember(zone, language) {
-        formatLocalizedDate(System.currentTimeMillis(), zone, language)
-    }
-    val todayPunches = remember(state.recentPunches, today) {
-        state.recentPunches.filter { it.attendanceDateLocal == today }
-    }
-    val activeEmployees = remember(state.employees) {
-        state.employees.filter { it.status == EmploymentStatus.ACTIVE.name }
-    }
-    val activeCount = activeEmployees.size
-    val enrolledFaceCount = state.enrolledEmployeeIds.size
-    val enrolledFpCount = remember(activeEmployees) {
-        activeEmployees.count { !it.fingerprintTemplateHash.isNullOrBlank() && it.fingerprintEnabled }
-    }
-    val pendingCorrections = remember(state.corrections) {
-        state.corrections.count { it.status == CorrectionStatus.PENDING.name }
-    }
-    val faceCoverage = if (activeCount > 0) (enrolledFaceCount.toFloat() / activeCount).coerceIn(0f, 1f) else 0f
-    val fpCoverage = if (activeCount > 0) (enrolledFpCount.toFloat() / activeCount).coerceIn(0f, 1f) else 0f
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Executive Hero Terminal Banner
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, statusColors.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(16.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = state.config.terminalName.ifBlank { strings.appName },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${state.config.terminalId} • $todayDateLabel",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            val modeLabel = when (state.config.terminalPunchMode) {
-                                TerminalPunchMode.IN_ONLY -> if (isBn) "প্রবেশ" else "IN ONLY"
-                                TerminalPunchMode.OUT_ONLY -> if (isBn) "প্রস্থান" else "OUT ONLY"
-                                TerminalPunchMode.AUTO -> if (isBn) "অটো মোড" else "AUTO MODE"
-                            }
-                            StatusBadge(modeLabel, MaterialTheme.colorScheme.primary)
-                        }
-
-                        // Biometric Enrollment Coverage Bars
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CoverageProgressRow(
-                                label = if (isBn) "ফেস এনরোলমেন্ট" else "Face Enrollment",
-                                countText = "${localizedNumber(enrolledFaceCount, language)} / ${localizedNumber(activeCount, language)}",
-                                progress = faceCoverage,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            CoverageProgressRow(
-                                label = if (isBn) "ফিঙ্গারপ্রিন্ট এনরোলমেন্ট" else "Fingerprint Enrollment",
-                                countText = "${localizedNumber(enrolledFpCount, language)} / ${localizedNumber(activeCount, language)}",
-                                progress = fpCoverage,
-                                color = statusColors.verified
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2x2 Visual KPI Grid
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KpiCard(
-                    title = if (isBn) "সক্রিয় কর্মী" else "Active Staff",
-                    value = localizedNumber(activeCount, language),
-                    icon = Icons.Filled.Groups,
-                    accent = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiCard(
-                    title = if (isBn) "নিবন্ধিত মুখ" else "Enrolled Faces",
-                    value = localizedNumber(enrolledFaceCount, language),
-                    icon = Icons.Filled.Face,
-                    accent = statusColors.verified,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KpiCard(
-                    title = if (isBn) "আজকের পাঞ্চ" else "Today's Punches",
-                    value = localizedNumber(todayPunches.size, language),
-                    icon = Icons.Filled.FactCheck,
-                    accent = statusColors.info,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiCard(
-                    title = if (isBn) "অপেক্ষমান সংশোধন" else "Pending Review",
-                    value = localizedNumber(pendingCorrections, language),
-                    icon = Icons.Filled.PendingActions,
-                    accent = statusColors.warning,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Terminal Readiness & System Health
-        item {
-            ExecutiveSectionCard(
-                title = if (isBn) "টার্মিনাল প্রস্তুত অবস্থা" else "Terminal Readiness",
-                subtitle = if (isBn) "অফলাইন ডেটাবেজ, মডেল ও হার্ডওয়্যার" else "Offline database, model & hardware checks",
-                icon = Icons.Filled.HealthAndSafety,
-                accent = statusColors.verified
-            ) {
-                ReadinessRow(
-                    label = if (isBn) "ফেস রিকগনিশন মডেল" else "Biometric TFLite Model",
-                    ok = state.modelInfo.isAvailable,
-                    value = if (state.modelInfo.isAvailable) {
-                        "${state.modelInfo.modelId} (${state.modelInfo.embeddingDim}d)"
-                    } else {
-                        strings.modelStatusMissing
-                    }
-                )
-                ReadinessRow(
-                    label = if (isBn) "USB ফিঙ্গারপ্রিন্ট স্ক্যানার" else "USB Fingerprint Scanner",
-                    ok = state.isUsbConnected,
-                    value = if (state.isUsbConnected) {
-                        state.usbDeviceName ?: (if (isBn) "সংযুক্ত" else "Connected")
-                    } else {
-                        if (isBn) "অপেক্ষমান (OTG)" else "Standby (OTG)"
-                    }
-                )
-                ReadinessRow(
-                    label = if (isBn) "লোকাল রুম ডেটাবেজ" else "Local Room Database",
-                    ok = true,
-                    value = if (isBn) {
-                        "সক্রিয় • ${localizedNumber(state.recentPunches.size, language)} লগ"
-                    } else {
-                        "Active • ${state.recentPunches.size} recent logs"
-                    }
-                )
-                ReadinessRow(
-                    label = if (isBn) "অপেক্ষমান সংশোধন" else "Pending Corrections",
-                    ok = pendingCorrections == 0,
-                    value = if (isBn) {
-                        "${localizedNumber(pendingCorrections, language)}টি পর্যালোচনার অপেক্ষায়"
-                    } else {
-                        "$pendingCorrections awaiting review"
-                    }
-                )
-                state.deviceHealth?.let { h ->
-                    ReadinessRow(
-                        label = if (isBn) "ব্যাটারি ও স্টোরেজ" else "Battery & Storage",
-                        ok = h.batteryPercent !in 0..19 && h.freeStorageMb > 250,
-                        value = "${if (h.batteryPercent >= 0) "${h.batteryPercent}%" else "N/A"}${if (h.isCharging) " ⚡" else ""} • ${h.freeStorageMb} MB"
-                    )
-                }
-
-                HorizontalDivider(color = statusColors.borderSubtle)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { viewModel.selectSection(AdminSection.EMPLOYEES) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.navEmployees, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = { viewModel.selectSection(AdminSection.SETTINGS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.navSettings, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CoverageProgressRow(
-    label: String,
-    countText: String,
-    progress: Float,
-    color: Color
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = countText,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = color
-            )
-        }
-        LinearProgressIndicator(
-            progress = { progress },
-            color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            strokeCap = StrokeCap.Round,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(4.dp))
-        )
-    }
-}
-
-@Composable
-private fun KpiCard(
-    title: String,
-    value: String,
-    icon: ImageVector,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, LocalTerminalStatusColors.current.borderSubtle),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = accent.copy(alpha = 0.16f),
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = accent
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReadinessRow(label: String, ok: Boolean, value: String) {
-    val statusColors = LocalTerminalStatusColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)
-        ) {
-            Icon(
-                imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
-                contentDescription = null,
-                tint = if (ok) statusColors.verified else statusColors.warning,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (ok) statusColors.verifiedOnContainer else statusColors.warningOnContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
 
 @Composable
 fun EmployeesTab(
@@ -540,16 +184,21 @@ fun EmployeesTab(
                         selected = filter == f,
                         onClick = { filter = f },
                         label = { Text(label) },
-                        modifier = Modifier.heightIn(min = 42.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }
 
             if (filtered.isEmpty()) {
+                val noEmployeesAtAll = state.employees.isEmpty()
                 ExecutiveEmptyState(
                     icon = Icons.Filled.Groups,
-                    title = strings.noEmployeesYet,
-                    subtitle = if (isBn) "নিচের + বাটনে ট্যাপ করে নতুন কর্মী যোগ করুন।" else "Tap the + button below to add your first employee.",
+                    title = if (noEmployeesAtAll) strings.noEmployeesYet else strings.noMatchingEmployees,
+                    subtitle = if (noEmployeesAtAll) {
+                        if (isBn) "নিচের + বাটনে ট্যাপ করে নতুন কর্মী যোগ করুন।" else "Tap the + button below to add your first employee."
+                    } else {
+                        if (isBn) "অন্য নাম/আইডি দিয়ে খুঁজুন বা ফিল্টার পরিবর্তন করুন।" else "Try a different search term or reset the filter."
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -636,68 +285,96 @@ fun EmployeesTab(
                                                 color = if (isEnrolled) MaterialTheme.colorScheme.primary else statusColors.warning
                                             )
                                             if (hasFp) {
-                                                StatusBadge(if (isBn) "ফিঙ্গার" else "FP", statusColors.verified)
+                                                StatusBadge(strings.fingerprintLabel, statusColors.verified)
                                             }
                                         }
                                     }
                                 }
 
-                                HorizontalDivider(color = statusColors.borderSubtle)
+                                if (canEnroll || canRevoke || canManage) {
+                                    HorizontalDivider(color = statusColors.borderSubtle)
+                                }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (canEnroll) {
+                                if (canEnroll) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         OutlinedButton(
                                             onClick = { onOpenEnrollment(emp) },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.heightIn(min = 48.dp)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Filled.Face, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(5.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
                                                 text = if (isEnrolled) strings.reEnrollFace else strings.enrollFace,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         OutlinedButton(
                                             onClick = { fingerprintEnrollEmployee = emp },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.heightIn(min = 48.dp)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(5.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = if (hasFp) (if (isBn) "ফিঙ্গার (সেট)" else "Fingerprint (Set)") else (if (isBn) "ফিঙ্গারপ্রিন্ট" else "Fingerprint"),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1
+                                                text = strings.fingerprintLabel,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.weight(1f))
-                                    if (canRevoke && isEnrolled) {
-                                        IconButton(
-                                            onClick = { revokingEmployee = emp },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Block, contentDescription = strings.revokeEnrollment, tint = statusColors.warning)
+                                }
+
+                                if ((canRevoke && isEnrolled) || canManage) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (canRevoke && isEnrolled) {
+                                            TextButton(
+                                                onClick = { revokingEmployee = emp },
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Block,
+                                                    contentDescription = null,
+                                                    tint = statusColors.warning,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = strings.revokeEnrollment,
+                                                    color = statusColors.warning,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Spacer(Modifier.weight(1f))
                                         }
-                                    }
-                                    if (canManage) {
-                                        IconButton(
-                                            onClick = { editingEmployee = emp },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Edit, contentDescription = strings.editEmployee, tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                        IconButton(
-                                            onClick = { deletingEmployee = emp },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Delete, contentDescription = strings.delete, tint = statusColors.danger)
+                                        if (canManage) {
+                                            IconButton(
+                                                onClick = { editingEmployee = emp },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Edit, contentDescription = strings.editEmployee, tint = MaterialTheme.colorScheme.primary)
+                                            }
+                                            IconButton(
+                                                onClick = { deletingEmployee = emp },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Delete, contentDescription = strings.delete, tint = statusColors.danger)
+                                            }
                                         }
                                     }
                                 }
@@ -839,323 +516,3 @@ fun EmployeesTab(
     }
 }
 
-@Composable
-private fun EmployeeFormDialog(
-    existing: EmployeeEntity?,
-    shifts: List<ShiftEntity>,
-    onPickPhoto: suspend (android.net.Uri) -> String?,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String?, EmploymentStatus, Boolean, String?, Boolean) -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val isBn = LocalAppLanguage.current == AppLanguage.BENGALI
-    val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf(existing?.employeeCode.orEmpty()) }
-    var fullName by remember { mutableStateOf(existing?.fullName.orEmpty()) }
-    var fullNameBn by remember { mutableStateOf(existing?.fullNameBn.orEmpty()) }
-    var department by remember { mutableStateOf(existing?.departmentName.orEmpty()) }
-    var designation by remember { mutableStateOf(existing?.designationTitle.orEmpty()) }
-    var joiningDate by remember { mutableStateOf(existing?.joiningDate ?: LocalDate.now().toString()) }
-    var selectedShiftId by remember { mutableStateOf(existing?.shiftId) }
-    var isActive by remember { mutableStateOf((existing?.status ?: EmploymentStatus.ACTIVE.name) == EmploymentStatus.ACTIVE.name) }
-    var fingerprintEnabled by remember { mutableStateOf(existing?.fingerprintEnabled ?: true) }
-    var photoUri by remember { mutableStateOf(existing?.photoUri) }
-    var clearPhoto by remember { mutableStateOf(false) }
-
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val imported = onPickPhoto(uri)
-                if (imported != null) {
-                    photoUri = imported
-                    clearPhoto = false
-                }
-            }
-        }
-    }
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, LocalTerminalStatusColors.current.border),
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .padding(12.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = if (existing == null) strings.addEmployee else strings.editEmployee,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (photoUri != null && !clearPhoto) (if (isBn) "ছবি পরিবর্তন" else "Change Photo")
-                            else (if (isBn) "প্রোফাইল ছবি" else "Pick Avatar Photo")
-                        )
-                    }
-                    if (photoUri != null && !clearPhoto) {
-                        StatusBadge(if (isBn) "সংরক্ষিত" else "Saved", MaterialTheme.colorScheme.primary)
-                        TextButton(
-                            onClick = {
-                                photoUri = null
-                                clearPhoto = true
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text(if (isBn) "মুছুন" else "Clear", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.uppercase().take(24) },
-                    label = { Text(if (isBn) "এমপ্লয়ি আইডি * (যেমন EMP-101)" else "Employee ID * (e.g. EMP-101)") },
-                    leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("emp_code_input")
-                )
-                OutlinedTextField(
-                    value = fullName,
-                    onValueChange = { fullName = it.take(80) },
-                    label = { Text(if (isBn) "পূর্ণ নাম (ইংরেজি) *" else "Full Name (English) *") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("emp_name_input")
-                )
-                OutlinedTextField(
-                    value = fullNameBn,
-                    onValueChange = { fullNameBn = it.take(80) },
-                    label = { Text(if (isBn) "পূর্ণ নাম (বাংলা - ঐচ্ছিক)" else "Full Name (Bengali - optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = department,
-                        onValueChange = { department = it.take(50) },
-                        label = { Text(if (isBn) "বিভাগ" else "Department") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = designation,
-                        onValueChange = { designation = it.take(50) },
-                        label = { Text(if (isBn) "পদবি" else "Designation") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                OutlinedTextField(
-                    value = joiningDate,
-                    onValueChange = { joiningDate = it.take(10) },
-                    label = { Text(if (isBn) "যোগদানের তারিখ (yyyy-MM-dd)" else "Joining Date (yyyy-MM-dd)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (shifts.isNotEmpty()) {
-                    Text(if (isBn) "নির্ধারিত শিফট" else "Assigned Shift", style = MaterialTheme.typography.labelLarge)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        FilterChip(
-                            selected = selectedShiftId == null,
-                            onClick = { selectedShiftId = null },
-                            label = { Text(if (isBn) "ডিফল্ট" else "Default") }
-                        )
-                        shifts.forEach { s ->
-                            FilterChip(
-                                selected = selectedShiftId == s.id,
-                                onClick = { selectedShiftId = s.id },
-                                label = { Text(s.name, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-                ToggleLine(if (isBn) "চাকরি সক্রিয় (Active)" else "Employment Active", isActive) { isActive = it }
-                ToggleLine(if (isBn) "USB ফিঙ্গারপ্রিন্ট পাঞ্চ চালু" else "Allow USB Fingerprint Punch", fingerprintEnabled) { fingerprintEnabled = it }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(strings.cancel) }
-                    Button(
-                        onClick = {
-                            onSave(
-                                code, fullName, fullNameBn, department, designation, joiningDate,
-                                selectedShiftId, if (isActive) EmploymentStatus.ACTIVE else EmploymentStatus.INACTIVE,
-                                fingerprintEnabled, photoUri, clearPhoto
-                            )
-                        },
-                        enabled = code.trim().length >= 2 && fullName.trim().length >= 2,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("emp_save_button")
-                    ) { Text(strings.save) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FingerprintEnrollDialog(
-    employee: EmployeeEntity,
-    isUsbConnected: Boolean,
-    usbDeviceName: String?,
-    lastUsbCapturedTemplate: String?,
-    lastUsbCaptureSeq: Long,
-    canRevoke: Boolean,
-    onEnroll: (templateHash: String) -> Unit,
-    onRevoke: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val isBn = LocalAppLanguage.current == AppLanguage.BENGALI
-    val statusColors = LocalTerminalStatusColors.current
-    var templateInput by remember(employee.id) { mutableStateOf(employee.fingerprintTemplateHash.orEmpty()) }
-    var capturedFromUsb by remember(employee.id) { mutableStateOf(false) }
-    val baselineSeq = remember(employee.id) { lastUsbCaptureSeq }
-
-    LaunchedEffect(lastUsbCaptureSeq) {
-        if (lastUsbCaptureSeq > baselineSeq && !lastUsbCapturedTemplate.isNullOrBlank()) {
-            templateInput = lastUsbCapturedTemplate
-            capturedFromUsb = true
-        }
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, statusColors.border)
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Filled.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = if (isBn) "ফিঙ্গারপ্রিন্ট বায়োমেট্রিক নিবন্ধন" else "Enroll Fingerprint Biometric",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    text = "${employee.fullName} (${employee.employeeCode})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Surface(
-                    color = if (isUsbConnected) statusColors.verifiedContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isUsbConnected) Icons.Filled.VerifiedUser else Icons.Filled.Usb,
-                            contentDescription = null,
-                            tint = if (isUsbConnected) statusColors.verified else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = if (isUsbConnected) {
-                                usbDeviceName ?: (if (isBn) "USB ফিঙ্গারপ্রিন্ট স্ক্যানার সংযুক্ত — এখন আঙুল রাখুন" else "USB Scanner Connected — press finger to capture")
-                            } else {
-                                if (isBn) "USB স্ক্যানারের জন্য অপেক্ষা করা হচ্ছে (OTG)…" else "Waiting for USB Scanner (OTG)…"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isUsbConnected) statusColors.verifiedOnContainer else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                if (capturedFromUsb) {
-                    StatusBadge(
-                        text = if (isBn) "USB স্ক্যানার থেকে স্বয়ংক্রিয়ভাবে গৃহীত" else "Captured live from USB scanner",
-                        color = statusColors.verified
-                    )
-                }
-
-                OutlinedTextField(
-                    value = templateInput,
-                    onValueChange = {
-                        templateInput = it
-                        capturedFromUsb = false
-                    },
-                    label = { Text(if (isBn) "বায়োমেট্রিক টেমপ্লেট / হ্যাশ" else "Biometric Template / Hash") },
-                    placeholder = {
-                        Text(
-                            if (isBn) "স্ক্যানারে আঙুল রাখুন বা টেমপ্লেট আইডি লিখুন"
-                            else "Place finger on USB scanner or enter template ID"
-                        )
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text(
-                    text = if (isBn) {
-                        "USB OTG স্ক্যানার সংযুক্ত করে কর্মীর আঙুল রাখলে টেমপ্লেট স্বয়ংক্রিয়ভাবে এখানে চলে আসবে।"
-                    } else {
-                        "Connect a USB OTG fingerprint reader and press the employee's finger to capture automatically."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!employee.fingerprintTemplateHash.isNullOrBlank() && canRevoke) {
-                        TextButton(onClick = onRevoke, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(if (isBn) "মুছুন" else "Remove", color = statusColors.danger)
-                        }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(strings.cancel) }
-                        Button(
-                            onClick = { onEnroll(templateInput.trim()) },
-                            enabled = templateInput.isNotBlank(),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isBn) "সেভ করুন" else "Save Biometric")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

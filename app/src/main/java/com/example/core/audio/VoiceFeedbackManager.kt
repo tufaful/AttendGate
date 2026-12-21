@@ -26,6 +26,7 @@ enum class VoiceCue {
     BREAK_IN,
     UNKNOWN_FACE,
     LIVENESS_FAILED,
+    FAILURE,
     DUPLICATE_PUNCH;
 
     val isSuccess: Boolean
@@ -61,7 +62,8 @@ object VoicePhraseCatalog {
             VoiceCue.BREAK_OUT,
             VoiceCue.BREAK_IN -> "Thank you."
             VoiceCue.UNKNOWN_FACE,
-            VoiceCue.LIVENESS_FAILED -> "Please try again."
+            VoiceCue.LIVENESS_FAILED,
+            VoiceCue.FAILURE -> "Please try again."
             VoiceCue.DUPLICATE_PUNCH -> "Duplicate punch."
         }
         AppLanguage.BENGALI -> when (cue) {
@@ -70,7 +72,8 @@ object VoicePhraseCatalog {
             VoiceCue.BREAK_OUT,
             VoiceCue.BREAK_IN -> "ধন্যবাদ।"
             VoiceCue.UNKNOWN_FACE,
-            VoiceCue.LIVENESS_FAILED -> "আবার চেষ্টা করুন।"
+            VoiceCue.LIVENESS_FAILED,
+            VoiceCue.FAILURE -> "আবার চেষ্টা করুন।"
             VoiceCue.DUPLICATE_PUNCH -> "ডুপ্লিকেট পাঞ্চ।"
         }
     }
@@ -79,8 +82,12 @@ object VoicePhraseCatalog {
         cue: VoiceCue,
         preferredLanguage: AppLanguage,
         status: VoiceEngineStatus,
-        toneFallbackEnabled: Boolean
+        toneFallbackEnabled: Boolean,
+        voiceEnabled: Boolean = true
     ): SpeechResolution {
+        if (!voiceEnabled) {
+            return if (toneFallbackEnabled) SpeechResolution.AcousticToneFallback else SpeechResolution.Silent
+        }
         if (status.initialized) {
             val targetAvailable = when (preferredLanguage) {
                 AppLanguage.BENGALI -> status.bengaliAvailable
@@ -260,7 +267,8 @@ class AndroidVoiceFeedbackManager(
     }
 
     override fun speak(cue: VoiceCue, config: TerminalConfig, force: Boolean) {
-        if (!config.voiceFeedbackEnabled && !force) return
+        val voiceEnabled = config.voiceFeedbackEnabled || force
+        if (!voiceEnabled && !config.voiceToneFallbackEnabled) return
         val now = timeProvider.currentTimeMillis()
         if (!force && !throttleGuard.shouldSpeak(cue, now)) return
 
@@ -268,7 +276,8 @@ class AndroidVoiceFeedbackManager(
             cue = cue,
             preferredLanguage = config.language,
             status = _status.value,
-            toneFallbackEnabled = config.voiceToneFallbackEnabled
+            toneFallbackEnabled = config.voiceToneFallbackEnabled,
+            voiceEnabled = voiceEnabled
         )
         when (resolution) {
             is SpeechResolution.Speak -> {

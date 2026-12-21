@@ -105,4 +105,32 @@ class ContinuousFaceSessionTrackerTest {
         assertTrue(decision is FrameTrackingDecision.Proceed)
         assertTrue((decision as FrameTrackingDecision.Proceed).isNewPersonInterrupt)
     }
+
+    @Test
+    fun `custom holdDurationMs keeps stationary success banner visible full configured time`() {
+        val tracker = ContinuousFaceSessionTracker(successHoldMs = 1_200L)
+        tracker.recordOutcome(
+            trackingId = 12,
+            outcome = SessionOutcome.SUCCESS,
+            elapsedMs = 1_000L,
+            holdDurationMs = 4_000L
+        )
+
+        // Still held at 3.5s elapsed (well past default 1.2s)
+        assertTrue(tracker.evaluateFaceFrame(trackingId = 12, elapsedMs = 4_500L) is FrameTrackingDecision.HoldCurrentOutcome)
+
+        // Proceeds once full 4s hold elapses
+        assertTrue(tracker.evaluateFaceFrame(trackingId = 12, elapsedMs = 5_000L) is FrameTrackingDecision.Proceed)
+
+        // Different person interrupts immediately even within custom 4s hold
+        tracker.recordOutcome(
+            trackingId = 12,
+            outcome = SessionOutcome.SUCCESS,
+            elapsedMs = 6_000L,
+            holdDurationMs = 4_000L
+        )
+        val interrupt = tracker.evaluateFaceFrame(trackingId = 13, elapsedMs = 6_500L)
+        assertTrue(interrupt is FrameTrackingDecision.Proceed)
+        assertTrue((interrupt as FrameTrackingDecision.Proceed).isNewPersonInterrupt)
+    }
 }

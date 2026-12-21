@@ -25,8 +25,10 @@ class VoiceFeedbackTest {
         }
         assertEquals("Thank you.", VoicePhraseCatalog.phraseFor(VoiceCue.CHECK_IN, AppLanguage.ENGLISH))
         assertEquals("Please try again.", VoicePhraseCatalog.phraseFor(VoiceCue.UNKNOWN_FACE, AppLanguage.ENGLISH))
+        assertEquals("Please try again.", VoicePhraseCatalog.phraseFor(VoiceCue.FAILURE, AppLanguage.ENGLISH))
         assertEquals("Duplicate punch.", VoicePhraseCatalog.phraseFor(VoiceCue.DUPLICATE_PUNCH, AppLanguage.ENGLISH))
         assertEquals("ধন্যবাদ।", VoicePhraseCatalog.phraseFor(VoiceCue.CHECK_OUT, AppLanguage.BENGALI))
+        assertEquals("আবার চেষ্টা করুন।", VoicePhraseCatalog.phraseFor(VoiceCue.FAILURE, AppLanguage.BENGALI))
         assertEquals("ডুপ্লিকেট পাঞ্চ।", VoicePhraseCatalog.phraseFor(VoiceCue.DUPLICATE_PUNCH, AppLanguage.BENGALI))
     }
 
@@ -56,6 +58,17 @@ class VoiceFeedbackTest {
         assertEquals(
             SpeechResolution.Silent,
             VoicePhraseCatalog.resolve(VoiceCue.DUPLICATE_PUNCH, AppLanguage.ENGLISH, noneReady, false)
+        )
+
+        // Voice disabled, tone fallback enabled -> still plays acoustic beep tone
+        assertEquals(
+            SpeechResolution.AcousticToneFallback,
+            VoicePhraseCatalog.resolve(VoiceCue.CHECK_IN, AppLanguage.BENGALI, bothReady, toneFallbackEnabled = true, voiceEnabled = false)
+        )
+        // Both disabled -> silent
+        assertEquals(
+            SpeechResolution.Silent,
+            VoicePhraseCatalog.resolve(VoiceCue.CHECK_IN, AppLanguage.BENGALI, bothReady, toneFallbackEnabled = false, voiceEnabled = false)
         )
     }
 

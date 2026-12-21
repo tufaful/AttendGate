@@ -11,7 +11,7 @@
 [![Offline First](https://img.shields.io/badge/Storage-100%25%20Offline%20Room-06B6D4?style=for-the-badge)](https://github.com/tufaful/AttendGate)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-F59E0B?style=for-the-badge)](https://github.com/tufaful/AttendGate/blob/main/LICENSE)
 
-Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **on-device FaceNet 512 recognition**, **anti-spoofing liveness**, **USB OTG fingerprint & rotating QR fallbacks**, **full-screen dark-glow punch confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
+Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **on-device FaceNet 512 recognition**, **anti-spoofing liveness**, **USB OTG fingerprint & Admin Assist fallbacks**, **full-screen dark-glow punch confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
 
 *Zero cloud servers. Zero API keys. Zero recurring fees. Complete data ownership on-device.*
 
@@ -26,9 +26,9 @@ Turn any Android phone or tablet into a wall-mounted biometric timeclock—with 
 | Pillar | What AttendGate Delivers |
 | :--- | :--- |
 | **On-Device Face AI** | Built-in `FaceNet 512` (`160×160 → 512-dim`) bundled permanently + multi-model `.tflite` library for importing and switching custom models. |
-| **Multi-Modal Fallbacks** | USB OTG fingerprint reader, 60-second rotating HMAC-SHA256 QR badges, rate-limited employee PINs, and auditable Admin Assist. |
+| **Multi-Modal Fallbacks** | USB OTG fingerprint reader, rate-limited employee credentials/security guards, and auditable Admin Assist corrections. |
 | **Kiosk-Grade Confirmation** | Full-screen dark-glow confirmation overlays for Success & Duplicate punches; unobstructed compact HUD card for Failures. |
-| **Smart Standby & Voice** | Auto-sleep standby dashboard with motion/proximity wake, custom wallpapers, and bilingual **English & Bengali (বাংলা)** voice feedback. |
+| **Smart Standby & Feedback** | Auto-sleep standby dashboard with motion/proximity wake, front ring-light fill boost, and bilingual **English & Bengali (বাংলা)** audio + haptics. |
 | **Enterprise Controls** | Overnight & day shifts, immutable punch ledger, corrections queue, 4-role RBAC, Keystore AES encryption, and Android Lock Task Kiosk Mode. |
 | **Payroll & Disaster Recovery** | 8 analytical reports, CSV/Excel/PDF, ZKTeco `1_attlog.dat`, ERP CSV feeds, and AES-GCM encrypted `.agmaster` full-terminal backups. |
 
@@ -38,16 +38,17 @@ Turn any Android phone or tablet into a wall-mounted biometric timeclock—with 
 
 ### Full-Screen Dark-Glow Post-Punch Confirmation
 Designed to be read effortlessly from across a busy office lobby or factory floor:
-- **Success Overlay (Full-Screen):** Edge-to-edge dark canvas with radial status glow (**Emerald** for Check-In / Break-In, **Amber** for Check-Out / Break-Out), glowing circular employee portrait, high-contrast `IN / OUT` pill, bold localized timestamp, verification method chip, Late/OT/OUT-update flags, and a smooth auto-close countdown bar.
+- **Success Overlay (Full-Screen):** Edge-to-edge dark canvas with radial status glow (**Emerald** for Check-In / Break-In, **Amber** for Check-Out / Break-Out), glowing circular employee portrait, high-contrast `IN / OUT` pill, bold localized timestamp, verification method chip, Late/Early-Leave/OT/OUT-update/clock-drift notices, and a smooth auto-close countdown bar.
 - **Duplicate Overlay (Full-Screen):** Warm **Amber** dark-glow overlay showing the employee portrait, department, exact duplicate policy reason (already checked IN/OUT or minimum OUT gap remaining), and retry wait duration.
-- **Failure Feedback (Compact Bottom HUD):** Unknown face, liveness failure, or fingerprint mismatch stays in a compact bottom card so the live camera reticle remains completely unobstructed for immediate retry.
+- **Failure Feedback (Compact Bottom HUD):** Unknown face, liveness failure, inactive account, disabled/unmatched USB fingerprint, or model/device errors stay in a compact bottom card with clear dismiss hint so the live camera reticle remains completely unobstructed for immediate retry.
 - **Adaptive & Zero-Flicker:** Automatically switches between a centered portrait layout on phones and a balanced 2-column kiosk layout on landscape tablets. Because the live camera stays mounted beneath the overlay, dismissals via auto-hide timer (`1–6s`), tap anywhere, or the next employee stepping into view happen instantaneously with zero camera rebind delay.
 
-### Smart Standby, Motion Wake & Bilingual Voice
-- **Power-Saving Standby Dashboard:** Automatically turns off the camera after an idle timeout (`5–60s`, default `10s`) and displays a high-contrast clock dashboard.
-- **Hands-Free Wake:** Uses device motion and proximity sensors to wake the camera as an employee approaches, or wakes immediately on screen tap.
+### Smart Standby, Low-Light Fill Boost & Bilingual Feedback
+- **Power-Saving Standby Dashboard:** Automatically turns off the camera after an idle timeout (`5–30s` presets, `5–60s` range, default `10s`) and displays a high-contrast clock dashboard.
+- **Hands-Free Wake:** Uses device motion and debounced proximity sensors (supporting both binary and analog ranges with sticky-near & flicker guards) to wake the camera as an employee approaches, or wakes immediately on screen tap.
+- **Low-Light Ring Fill & Torch:** Toggling light boost activates a thick, soft warm-white ring-light border with automatic brightness boost for front-camera capture (both Terminal and Face Enrollment) or enables the rear LED torch.
 - **Custom Backdrops:** Choose from 4 built-in themes (**Azure**, **Emerald**, **Slate**, **Amethyst**) or select a corporate wallpaper via the zero-permission Android Photo Picker.
-- **English & Bengali (বাংলা) Audio:** Bilingual Text-to-Speech announcements (`0.8×–1.3×` speed) for check-in, check-out, duplicate alerts, and errors, with automatic tone fallback.
+- **Privacy-First Voice, Tone & Haptics:** Bilingual offline TTS (`0.8×–1.3×` speed) uses short status-only prompts (`"Thank you."` / `"ধন্যবাদ।"`, `"Duplicate punch."` / `"ডুপ্লিকেট পাঞ্চ।"`, `"Please try again."` / `"আবার চেষ্টা করুন।"`, spoken once per duplicate event), independent acoustic beep tones even when voice is muted, and distinct vibration patterns on failure and duplicate punches only.
 
 ---
 
@@ -89,7 +90,7 @@ Live CameraX Frame
 | `SUPERVISOR` | Fallback punch approvals, correction requests, and report exports. |
 | `AUDITOR` | Read-only analytical reports, exports, and audit log inspection. |
 
-- **Hardware-Backed Protection:** Android Keystore AES encryption for face templates and rotating QR secrets, PIN rate-limiting with exponential lockout, `ClockIntegrityTracker` wall-clock drift detection, admin inactivity timeout, and Android **Lock Task (Kiosk)** mode.
+- **Hardware-Backed Protection:** Android Keystore AES encryption for face templates and rotating QR secrets, persistent brute-force PIN lockout across app restarts, bounded streaming imports/backups, `ClockIntegrityTracker` wall-clock drift detection, admin inactivity timeout, R8 release minification, and Android **Lock Task (Kiosk)** mode.
 
 ### Reports, ERP Integration & Encrypted Backups
 - **8 Built-In Report Views:** Daily, Monthly, Employee, Department, Late, Absence, Overtime, and Attendance Exceptions.
@@ -128,9 +129,9 @@ Live CameraX Frame
 
 - **Core Stack:** Kotlin `2.4` · AGP `9.1` · `compileSdk 36` · `targetSdk 36` · `minSdk 24` · Java 11 desugaring
 - **UI & Media:** Jetpack Compose (Material 3) · Navigation Compose · Coil `2.7`
-- **Vision & ML:** CameraX `1.5` · ML Kit Face Detection `16.1` · ML Kit Barcode `17.3` · ZXing `3.5` · TensorFlow Lite `2.16`
-- **Data & Async:** Room `2.7` (KSP) · Jetpack DataStore `1.1` · Moshi `1.15` · Kotlin Coroutines & Flow
-- **Testing:** JUnit 4 · `kotlinx-coroutines-test` · Robolectric `4.16`
+- **Vision & ML:** CameraX `1.5` · ML Kit Face Detection `16.1` · ML Kit Barcode `17.3` · ZXing `3.5` · LiteRT `1.4.0` (16 KB page-size aligned)
+- **Data & Async:** Room `2.7` (KSP + exported schemas) · Jetpack DataStore `1.1` · Moshi `1.15` · Kotlin Coroutines & Flow
+- **Hardening & Testing:** R8 release minification · JUnit 4 · `kotlinx-coroutines-test` · Robolectric `4.16`
 
 ```text
 app/src/main/
@@ -138,9 +139,9 @@ app/src/main/
 │   └── facenet_512.tflite          # Permanent built-in FaceNet 512 model
 └── java/com/example/
     ├── core/
-    │   ├── audio/                  # Bilingual TTS & tone feedback engine
+    │   ├── audio/                  # Bilingual TTS, acoustic beep tones & failure/duplicate haptics
     │   ├── biometric/              # TFLite library, alignment, lighting, quality, liveness, matcher, USB FP
-    │   ├── camera/                 # CameraX preview & live analyzer
+    │   ├── camera/                 # CameraX preview, live analyzer & ScreenFillLightOverlay ring light
     │   ├── common/                 # TimeProvider & wall-clock drift guard
     │   ├── database/               # Room database, entities, DAOs & enums
     │   ├── designsystem/           # Dark industrial M3 color tokens, theme & typography
@@ -192,7 +193,7 @@ The workflow in `.github/workflows/android-release.yml` handles continuous verif
 - **Production Release Tags (`vMAJOR.MINOR.PATCH`):** Publishing a GitHub Release with a semantic tag (e.g., `v1.0.2`) automatically resolves `versionName`/`versionCode`, decodes the production signing keystore from repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, alias `upload`), builds `:app:assembleRelease`, verifies the non-debug production signature via `apksigner`, generates a SHA-256 digest, and attaches `AttendGate-vX.Y.Z-release.apk` and `.sha256` to the GitHub Release.
 
 ### Test Coverage Highlights
-`./gradlew :app:testDebugUnitTest` executes 8 dedicated test suites covering `AttendanceStateMachineTest`, `BiometricAndSecurityTest`, `ContinuousFaceSessionTrackerTest`, `StandbyMotionWakeTest`, `MasterBackupTest`, `PunchModeAndErpExportTest`, `VoiceFeedbackTest`, and `ExampleRobolectricTest`.
+`./gradlew :app:testDebugUnitTest` executes **9 test suites (56 passing tests)** covering `AttendanceStateMachineTest`, `BiometricAndSecurityTest` (including persistent PIN lockout and bounded streaming guards), `ContinuousFaceSessionTrackerTest`, `StandbyMotionWakeTest`, `MasterBackupTest`, `PunchModeAndErpExportTest`, `VoiceFeedbackTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`.
 
 ---
 

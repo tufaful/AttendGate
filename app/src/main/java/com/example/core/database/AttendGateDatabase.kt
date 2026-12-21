@@ -19,7 +19,7 @@ import androidx.room.RoomDatabase
         AuditLogEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AttendGateDatabase : RoomDatabase() {
     abstract fun catalogDao(): CatalogDao

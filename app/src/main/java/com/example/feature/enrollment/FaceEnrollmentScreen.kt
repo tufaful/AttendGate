@@ -1,8 +1,11 @@
 package com.example.feature.enrollment
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.RectF
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,11 +41,13 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,6 +76,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.biometric.EmbeddingResult
@@ -90,6 +98,7 @@ import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.formatLocalizedAdminRole
 import com.example.core.localization.formatLocalizedDate
 import com.example.core.localization.formatLocalizedTime
 import com.example.core.localization.toBengaliDigits
@@ -120,6 +129,7 @@ fun FaceEnrollmentScreen(
     val isBengali = language == AppLanguage.BENGALI
     val statusColors = LocalTerminalStatusColors.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val zoneId = remember(state.config.organizationTimezone) {
         ClockIntegrityTracker.safeZoneId(state.config.organizationTimezone)
@@ -136,10 +146,23 @@ fun FaceEnrollmentScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var permissionDeniedOnce by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        permissionDeniedOnce = !granted
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                hasCameraPermission = granted
+                if (granted) permissionDeniedOnce = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val activeEnrollment = remember(history) {
@@ -391,17 +414,24 @@ fun FaceEnrollmentScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(employee.fullName, style = MaterialTheme.typography.titleLarge)
+                    val empDisplayName = if (isBengali && employee.fullNameBn.isNotBlank()) {
+                        employee.fullNameBn
+                    } else {
+                        employee.fullName
+                    }
+                    Text(empDisplayName, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "${employee.employeeCode}  •  ${employee.departmentName}  •  ${employee.designationTitle}",
+                        listOf(employee.employeeCode, employee.departmentName, employee.designationTitle)
+                            .filter { it.isNotBlank() }
+                            .joinToString("  •  "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         if (isBengali) {
-                            "নিবন্ধনকারী অ্যাডমিন: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role ?: "—"})"
+                            "নিবন্ধনকারী অ্যাডমিন: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role?.let { formatLocalizedAdminRole(it, language) } ?: "—"})"
                         } else {
-                            "Enrolling Admin: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role ?: "—"})"
+                            "Enrolling Admin: ${currentAdmin?.fullName ?: "—"} (${currentAdmin?.role?.let { formatLocalizedAdminRole(it, language) } ?: "—"})"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
@@ -490,76 +520,78 @@ fun FaceEnrollmentScreen(
                     }
                 }
             } else {
-                if (activeEnrollment != null) {
-                    Surface(
-                        color = statusColors.warningContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, statusColors.warning),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("already_enrolled_notice_card")
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = statusColors.warning)
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = if (isBengali) {
-                                        "এই কর্মচারীর (${employee.employeeCode}) ইতিমধ্যে সক্রিয় ফেস নিবন্ধন রয়েছে।"
-                                    } else {
-                                        "${employee.employeeCode} already has an active face enrollment."
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = statusColors.warningOnContainer
-                                )
+                if (!capturing && !saving) {
+                    if (activeEnrollment != null) {
+                        Surface(
+                            color = statusColors.warningContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, statusColors.warning),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("already_enrolled_notice_card")
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = statusColors.warning)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = if (isBengali) {
+                                            "এই কর্মচারীর (${employee.employeeCode}) ইতিমধ্যে সক্রিয় ফেস নিবন্ধন রয়েছে।"
+                                        } else {
+                                            "${employee.employeeCode} already has an active face enrollment."
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = statusColors.warningOnContainer
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { confirmReplaceExisting = !confirmReplaceExisting }
+                                ) {
+                                    Checkbox(
+                                        checked = confirmReplaceExisting,
+                                        onCheckedChange = { confirmReplaceExisting = it },
+                                        modifier = Modifier.testTag("enrollment_replace_existing_checkbox")
+                                    )
+                                    Text(
+                                        text = if (isBengali) {
+                                            "পুরনো টেমপ্লেট বাতিল করে নতুন করে পুনঃনিবন্ধন করতে চাই"
+                                        } else {
+                                            "Replace existing active face template (Re-Enroll)"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = statusColors.warningOnContainer
+                                    )
+                                }
                             }
+                        }
+                    }
+
+                    // Consent card
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, statusColors.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(strings.consentTitle, style = MaterialTheme.typography.titleMedium)
+                            Text(strings.consentBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { confirmReplaceExisting = !confirmReplaceExisting }
+                                    .clickable { consentChecked = !consentChecked }
                             ) {
                                 Checkbox(
-                                    checked = confirmReplaceExisting,
-                                    onCheckedChange = { confirmReplaceExisting = it },
-                                    modifier = Modifier.testTag("enrollment_replace_existing_checkbox")
+                                    checked = consentChecked,
+                                    onCheckedChange = { consentChecked = it },
+                                    modifier = Modifier.testTag("enrollment_consent_checkbox")
                                 )
-                                Text(
-                                    text = if (isBengali) {
-                                        "পুরনো টেমপ্লেট বাতিল করে নতুন করে পুনঃনিবন্ধন করতে চাই"
-                                    } else {
-                                        "Replace existing active face template (Re-Enroll)"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = statusColors.warningOnContainer
-                                )
+                                Text(strings.consentAgree, style = MaterialTheme.typography.bodyMedium)
                             }
-                        }
-                    }
-                }
-
-                // Consent card
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, statusColors.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(strings.consentTitle, style = MaterialTheme.typography.titleMedium)
-                        Text(strings.consentBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { consentChecked = !consentChecked }
-                        ) {
-                            Checkbox(
-                                checked = consentChecked,
-                                onCheckedChange = { consentChecked = it },
-                                modifier = Modifier.testTag("enrollment_consent_checkbox")
-                            )
-                            Text(strings.consentAgree, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -584,192 +616,47 @@ fun FaceEnrollmentScreen(
                             ) {
                                 Text(strings.grantCameraPermission)
                             }
+                            if (permissionDeniedOnce) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null)
+                                        )
+                                        context.startActivity(intent)
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text(strings.openAppSettings)
+                                }
+                            }
                         }
                     }
                 } else if (capturing) {
-                    val fillLightActive = lightBoostEnabled && state.config.useFrontCamera
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF040810),
-                        border = if (fillLightActive) {
-                            BorderStroke(12.dp, Color.White.copy(alpha = 0.92f))
-                        } else {
-                            BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f))
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(340.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            CameraPreviewSurface(
-                                useFrontCamera = state.config.useFrontCamera,
-                                analyzer = analyzer,
-                                contentDesc = stringResource(R.string.cd_camera_preview),
-                                onCameraBound = {},
-                                onCameraError = { statusError = it },
-                                observedLuma = observedSceneLuma,
-                                faceBoxNormalized = liveDetectedBox,
-                                adaptiveExposureEnabled = adaptiveLighting,
-                                lightBoostEnabled = lightBoostEnabled,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color(0x99070D17),
-                                                Color.Transparent,
-                                                Color.Transparent,
-                                                Color(0xBB070D17)
-                                            )
-                                        )
-                                    )
-                            )
-                            EnrollmentReticleOverlay(
-                                capturedCount = sampleCountDisplay,
-                                totalSamples = REQUIRED_SAMPLES,
-                                liveTone = liveTone,
-                                detectedBox = liveDetectedBox,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            // Top overlay: active step pill + front/rear lens switch
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .align(Alignment.TopCenter)
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(100.dp),
-                                    color = Color(0xCC0B1322),
-                                    border = BorderStroke(1.dp, statusColors.border)
-                                ) {
-                                    Text(
-                                        text = strings.samplesCaptured(sampleCountDisplay, REQUIRED_SAMPLES),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    IconButton(
-                                        onClick = { lightBoostEnabled = !lightBoostEnabled },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (lightBoostEnabled) statusColors.warning.copy(alpha = 0.90f)
-                                                else Color(0xAA0B1322)
-                                            )
-                                            .border(1.dp, statusColors.border, CircleShape)
-                                            .testTag("enrollment_light_boost_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (lightBoostEnabled) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                                            contentDescription = if (isBengali) "আলো বাড়ান" else "Toggle Light Boost",
-                                            tint = if (lightBoostEnabled) Color(0xFF0B1322) else Color.White
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) }
-                                        },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xAA0B1322))
-                                            .border(1.dp, statusColors.border, CircleShape)
-                                            .testTag("enrollment_camera_switch_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Cameraswitch,
-                                            contentDescription = stringResource(R.string.cd_toggle_camera),
-                                            tint = Color.White
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Bottom overlay: live bilingual guidance
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xD80B1322),
-                                border = BorderStroke(1.dp, statusColors.border),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .align(Alignment.BottomCenter)
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = guidance,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                )
-                            }
+                    EnrollmentCameraViewport(
+                        useFrontCamera = state.config.useFrontCamera,
+                        analyzer = analyzer,
+                        observedSceneLuma = observedSceneLuma,
+                        liveDetectedBox = liveDetectedBox,
+                        adaptiveLighting = adaptiveLighting,
+                        lightBoostEnabled = lightBoostEnabled,
+                        sampleCountDisplay = sampleCountDisplay,
+                        requiredSamples = REQUIRED_SAMPLES,
+                        liveTone = liveTone,
+                        lastQualityIssue = lastQualityIssue,
+                        guidance = guidance,
+                        isBengali = isBengali,
+                        language = language,
+                        onCameraError = { statusError = it },
+                        onToggleLightBoost = { lightBoostEnabled = !lightBoostEnabled },
+                        onSwitchCamera = {
+                            adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) }
                         }
-                    }
-
-                    EnrollmentStepDotsBar(
-                        capturedCount = sampleCountDisplay,
-                        totalSamples = REQUIRED_SAMPLES,
-                        language = language
-                    )
-                    LinearProgressIndicator(
-                        progress = { sampleCountDisplay.toFloat() / REQUIRED_SAMPLES },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                    EnrollmentQualityPills(
-                        lastIssue = lastQualityIssue,
-                        language = language
                     )
                 }
 
                 duplicateConflict?.let { conflict ->
-                    val pct = (conflict.similarity * 100).toInt()
-                    Surface(
-                        color = statusColors.dangerContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, statusColors.danger),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("duplicate_face_blocked_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(Icons.Filled.Block, contentDescription = null, tint = statusColors.danger)
-                            Spacer(Modifier.width(10.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = if (isBengali) "ডুপ্লিকেট ফেস নিবন্ধন বাতিল" else "Duplicate Face Blocked",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = statusColors.dangerOnContainer,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (isBengali) {
-                                        "এই মুখটি ইতিমধ্যে ${conflict.employeeName} (${conflict.employeeCode})-এর নামে নিবন্ধিত আছে (মিল: ${toBengaliDigits(pct.toString())}%)। একই ব্যক্তির মুখ একাধিক কর্মচারী আইডিতে নিবন্ধন করা যাবে না।"
-                                    } else {
-                                        "This face is already enrolled under ${conflict.employeeName} (${conflict.employeeCode}) (${pct}% match). The same person cannot enroll under multiple employee IDs."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = statusColors.dangerOnContainer
-                                )
-                            }
-                        }
-                    }
+                    EnrollmentDuplicateConflictCard(conflict = conflict, isBengali = isBengali)
                 }
 
                 statusError?.let { err ->
@@ -786,6 +673,23 @@ fun FaceEnrollmentScreen(
                             modifier = Modifier.padding(12.dp)
                         )
                     }
+                }
+
+                val disabledReason = when {
+                    capturing || saving -> null
+                    !hasCameraPermission -> if (isBengali) "প্রথমে ক্যামেরার অনুমতি দিন।" else "Enable camera access first."
+                    activeEnrollment != null && !confirmReplaceExisting -> if (isBengali) "শুরু করতে পুনঃনিবন্ধনের টিকচিহ্ন দিন।" else "Check the replace existing template box to continue."
+                    !consentChecked -> if (isBengali) "শুরু করতে সম্মতি টিকচিহ্ন দিন।" else "Check the biometric consent box to start."
+                    else -> null
+                }
+                if (disabledReason != null) {
+                    Text(
+                        text = disabledReason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 val canStartOrCancel = capturing || (
@@ -819,82 +723,28 @@ fun FaceEnrollmentScreen(
                         .heightIn(min = 52.dp)
                         .testTag("enrollment_start_capture_button")
                 ) {
-                    Text(
-                        when {
-                            capturing -> strings.cancel
-                            activeEnrollment != null -> if (isBengali) "পুনঃনিবন্ধন শুরু করুন" else strings.reEnrollFace
-                            else -> strings.startCapture
-                        }
-                    )
+                    if (saving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.saving)
+                    } else {
+                        Text(
+                            when {
+                                capturing -> strings.cancel
+                                activeEnrollment != null -> if (isBengali) "পুনঃনিবন্ধন শুরু করুন" else strings.reEnrollFace
+                                else -> strings.startCapture
+                            }
+                        )
+                    }
                 }
             }
 
-            // Enrollment History Audit Trail
-            Text(strings.enrollmentHistory, style = MaterialTheme.typography.titleMedium)
-            if (history.isEmpty()) {
-                Text(
-                    if (isBengali) "এই কর্মচারীর কোনো পূর্ববর্তী ফেস নিবন্ধন নেই।"
-                    else "No prior face enrollments for this employee.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                history.forEach { rec ->
-                    val tone = when (rec.status) {
-                        EnrollmentStatus.ACTIVE.name -> statusColors.verified
-                        EnrollmentStatus.REVOKED.name -> statusColors.danger
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val localizedStatus = when (rec.status) {
-                        EnrollmentStatus.ACTIVE.name -> strings.active
-                        EnrollmentStatus.REVOKED.name -> if (isBengali) "বাতিল" else "REVOKED"
-                        else -> rec.status
-                    }
-                    val sampleLabel = if (isBengali) {
-                        "${rec.modelId} (${toBengaliDigits(rec.embeddingDim.toString())}d • ${toBengaliDigits(rec.sampleCount.toString())}টি নমুনা)"
-                    } else {
-                        "${rec.modelId} (${rec.embeddingDim}d • ${rec.sampleCount} samples)"
-                    }
-                    val adminLine = if (isBengali) {
-                        "নিবন্ধন: ${rec.enrolledByAdminName} • ${formatLocalizedDate(rec.createdAtUtcMs, zoneId, language)} ${formatLocalizedTime(rec.createdAtUtcMs, zoneId, language, false)}"
-                    } else {
-                        "By ${rec.enrolledByAdminName} • ${formatLocalizedDate(rec.createdAtUtcMs, zoneId, language)} ${formatLocalizedTime(rec.createdAtUtcMs, zoneId, language, false)}"
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, statusColors.borderSubtle),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    sampleLabel,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    adminLine,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                rec.revocationReason?.let {
-                                    Text(
-                                        if (isBengali) "কারণ: $it" else "Reason: $it",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = statusColors.dangerOnContainer
-                                    )
-                                }
-                            }
-                            Text(localizedStatus, style = MaterialTheme.typography.labelSmall, color = tone)
-                        }
-                    }
-                }
-            }
+            EnrollmentHistorySection(history = history, zoneId = zoneId)
         }
     }
 }
+

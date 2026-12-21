@@ -5,6 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -110,22 +112,49 @@ class StandbyWakeEvaluator(
         return false
     }
 
-    fun onProximity(distanceCm: Float, maxRangeCm: Float, elapsedNowMs: Long): Boolean {
-        if (triggered) return false
-        val nearCutoff = minOf(maxRangeCm, 5.0f).coerceAtLeast(1.0f)
+    enum class ProximityOutcome {
+        IGNORE,
+        FAR,
+        NEAR_PENDING,
+        TRIGGER
+    }
+
+    fun evaluateProximity(distanceCm: Float, maxRangeCm: Float, elapsedNowMs: Long): ProximityOutcome {
+        if (triggered) return ProximityOutcome.IGNORE
+        if (!distanceCm.isFinite() || distanceCm < 0f || !maxRangeCm.isFinite() || maxRangeCm <= 0f) {
+            return ProximityOutcome.IGNORE
+        }
+        val nearCutoff = if (maxRangeCm <= 1.0f) {
+            maxRangeCm * 0.5f
+        } else {
+            minOf(maxRangeCm, 5.0f)
+        }
         val isNear = distanceCm < nearCutoff
         if (!isNear) {
             wasFarObserved = true
-            return false
+            return ProximityOutcome.FAR
         }
         if (isSettling(elapsedNowMs)) {
-            return false
+            return ProximityOutcome.IGNORE
         }
         if (wasFarObserved) {
-            triggered = true
-            return true
+            return ProximityOutcome.NEAR_PENDING
         }
-        return false
+        return ProximityOutcome.IGNORE
+    }
+
+    fun markProximityTriggered() {
+        triggered = true
+    }
+
+    fun onProximity(distanceCm: Float, maxRangeCm: Float, elapsedNowMs: Long): Boolean {
+        return when (evaluateProximity(distanceCm, maxRangeCm, elapsedNowMs)) {
+            ProximityOutcome.NEAR_PENDING -> {
+                triggered = true
+                true
+            }
+            else -> false
+        }
     }
 
     private fun isSettling(elapsedNowMs: Long): Boolean =
@@ -134,6 +163,7 @@ class StandbyWakeEvaluator(
     companion object {
         const val DEFAULT_MOTION_THRESHOLD_MPS2 = 1.45f
         const val DEFAULT_SETTLING_COOLDOWN_MS = 1_200L
+        const val PROXIMITY_WAKE_DEBOUNCE_MS = 180L
     }
 }
 
@@ -219,31 +249,58 @@ fun StandbySensorEffect(
             onDispose { }
         } else {
             val evaluator = StandbyWakeEvaluator()
+            val mainHandler = Handler(Looper.getMainLooper())
+            var pendingProximityWake: Runnable? = null
             var isRegistered = false
+
+            fun cancelPendingProximityWake() {
+                pendingProximityWake?.let { mainHandler.removeCallbacks(it) }
+                pendingProximityWake = null
+            }
 
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
                     val nowElapsed = SystemClock.elapsedRealtime()
                     when (event.sensor.type) {
                         Sensor.TYPE_LINEAR_ACCELERATION -> {
+                            if (event.values.size < 3) return
                             if (evaluator.onLinearAcceleration(event.values[0], event.values[1], event.values[2], nowElapsed)) {
+                                cancelPendingProximityWake()
                                 sensorManager.unregisterListener(this)
                                 isRegistered = false
                                 latestOnWake(StandbyWakeSource.MOTION)
                             }
                         }
                         Sensor.TYPE_ACCELEROMETER -> {
+                            if (event.values.size < 3) return
                             if (evaluator.onRawAccelerometer(event.values[0], event.values[1], event.values[2], nowElapsed)) {
+                                cancelPendingProximityWake()
                                 sensorManager.unregisterListener(this)
                                 isRegistered = false
                                 latestOnWake(StandbyWakeSource.MOTION)
                             }
                         }
                         Sensor.TYPE_PROXIMITY -> {
-                            if (evaluator.onProximity(event.values[0], event.sensor.maximumRange, nowElapsed)) {
-                                sensorManager.unregisterListener(this)
-                                isRegistered = false
-                                latestOnWake(StandbyWakeSource.PROXIMITY)
+                            if (event.values.isEmpty()) return
+                            when (evaluator.evaluateProximity(event.values[0], event.sensor.maximumRange, nowElapsed)) {
+                                StandbyWakeEvaluator.ProximityOutcome.FAR -> {
+                                    cancelPendingProximityWake()
+                                }
+                                StandbyWakeEvaluator.ProximityOutcome.NEAR_PENDING -> {
+                                    if (pendingProximityWake == null) {
+                                        val task = Runnable {
+                                            pendingProximityWake = null
+                                            if (!isRegistered) return@Runnable
+                                            evaluator.markProximityTriggered()
+                                            sensorManager.unregisterListener(this)
+                                            isRegistered = false
+                                            latestOnWake(StandbyWakeSource.PROXIMITY)
+                                        }
+                                        pendingProximityWake = task
+                                        mainHandler.postDelayed(task, StandbyWakeEvaluator.PROXIMITY_WAKE_DEBOUNCE_MS)
+                                    }
+                                }
+                                else -> Unit
                             }
                         }
                     }
@@ -255,14 +312,29 @@ fun StandbySensorEffect(
             fun registerIfResumed() {
                 if (isRegistered) return
                 if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+                cancelPendingProximityWake()
                 evaluator.arm(SystemClock.elapsedRealtime())
-                linearAccel?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
-                rawAccel?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
-                proximity?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
-                isRegistered = true
+                val linearOk = linearAccel?.let {
+                    sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI)
+                } == true
+                val rawOk = rawAccel?.let {
+                    sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI)
+                } == true
+                val proximityOk = proximity?.let {
+                    sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI)
+                } == true
+                val motionOk = linearOk || rawOk
+                isRegistered = motionOk || proximityOk
+                latestOnCapabilities(
+                    StandbySensorCapabilities(
+                        hasMotionSensor = motionOk,
+                        hasProximitySensor = proximityOk
+                    )
+                )
             }
 
             fun unregister() {
+                cancelPendingProximityWake()
                 if (!isRegistered) return
                 sensorManager.unregisterListener(listener)
                 isRegistered = false

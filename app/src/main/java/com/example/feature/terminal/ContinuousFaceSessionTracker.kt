@@ -33,6 +33,7 @@ class ContinuousFaceSessionTracker(
     private var lastTrackingId: Int? = null
     private var lastOutcome: SessionOutcome? = null
     private var lastOutcomeAtMs: Long = Long.MIN_VALUE
+    private var lastOutcomeHoldMs: Long? = null
     private var firstNoFaceAtMs: Long? = null
 
     private var lastVoiceTrackingId: Int? = null
@@ -58,7 +59,7 @@ class ContinuousFaceSessionTracker(
 
         val outcome = lastOutcome
         if (outcome != null && trackingId != null && trackingId == previousId && lastOutcomeAtMs != Long.MIN_VALUE) {
-            val holdMs = when (outcome) {
+            val holdMs = lastOutcomeHoldMs ?: when (outcome) {
                 SessionOutcome.SUCCESS -> successHoldMs
                 SessionOutcome.DUPLICATE -> duplicateRecheckIntervalMs
                 SessionOutcome.FAILURE -> failureRetryIntervalMs
@@ -106,10 +107,16 @@ class ContinuousFaceSessionTracker(
         return false
     }
 
-    fun recordOutcome(trackingId: Int?, outcome: SessionOutcome, elapsedMs: Long) {
+    fun recordOutcome(
+        trackingId: Int?,
+        outcome: SessionOutcome,
+        elapsedMs: Long,
+        holdDurationMs: Long? = null
+    ) {
         lastTrackingId = trackingId
         lastOutcome = outcome
         lastOutcomeAtMs = elapsedMs
+        lastOutcomeHoldMs = holdDurationMs?.coerceAtLeast(0L)
         firstNoFaceAtMs = null
         noMatchTrackingId = null
         consecutiveNoMatchCount = 0
@@ -147,6 +154,7 @@ class ContinuousFaceSessionTracker(
         lastTrackingId = null
         lastOutcome = null
         lastOutcomeAtMs = Long.MIN_VALUE
+        lastOutcomeHoldMs = null
         firstNoFaceAtMs = null
         noMatchTrackingId = null
         consecutiveNoMatchCount = 0

@@ -309,4 +309,63 @@ class BiometricAndSecurityTest {
             com.example.core.settings.TerminalConfig().selectedModelKey
         )
     }
+
+    @Test
+    fun `pin lockout persists across fresh limiter instances and clears on success`() {
+        val tmpDir = java.nio.file.Files.createTempDirectory("pin_lockout_test").toFile()
+        try {
+            val storeFile = java.io.File(tmpDir, "pin_lockout.json")
+            val persistence = com.example.core.security.FilePinLockoutPersistence(storeFile)
+
+            val firstSession = PinRateLimiter(
+                maxAttemptsBeforeLock = 2,
+                baseLockoutSeconds = 60L,
+                persistence = persistence
+            )
+            assertEquals(1 to 0, firstSession.recordFailure("admin:root", 1_000L))
+            assertEquals(0 to 60, firstSession.recordFailure("admin:root", 2_000L))
+            assertTrue("Expected lockout state file to exist", storeFile.exists())
+
+            val restartedSession = PinRateLimiter(
+                maxAttemptsBeforeLock = 2,
+                baseLockoutSeconds = 60L,
+                persistence = com.example.core.security.FilePinLockoutPersistence(storeFile)
+            )
+            assertTrue(restartedSession.remainingLockoutSeconds("admin:root", 10_000L) > 50)
+
+            restartedSession.recordSuccess("admin:root")
+            val afterSuccess = PinRateLimiter(
+                maxAttemptsBeforeLock = 2,
+                baseLockoutSeconds = 60L,
+                persistence = com.example.core.security.FilePinLockoutPersistence(storeFile)
+            )
+            assertEquals(0, afterSuccess.remainingLockoutSeconds("admin:root", 10_000L))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `bounded backup stream allows within limit and rejects oversized payload`() {
+        val validBytes = "attendgate-ok".toByteArray(Charsets.UTF_8)
+        val read = com.example.feature.reports.MasterBackupManager.readStreamBounded(
+            stream = java.io.ByteArrayInputStream(validBytes),
+            maxBytes = 64,
+            limitMessage = "Too large"
+        )
+        assertEquals("attendgate-ok", String(read, Charsets.UTF_8))
+
+        val oversized = ByteArray(128) { 0x41 }
+        var rejected = false
+        try {
+            com.example.feature.reports.MasterBackupManager.readStreamBounded(
+                stream = java.io.ByteArrayInputStream(oversized),
+                maxBytes = 64,
+                limitMessage = "Too large"
+            )
+        } catch (ex: IllegalArgumentException) {
+            rejected = ex.message == "Too large"
+        }
+        assertTrue("Expected bounded stream to reject oversized input", rejected)
+    }
 }

@@ -29,7 +29,11 @@ class AppContainer(application: Application) {
     val deviceHealthMonitor = DeviceHealthMonitor(application)
     val database: AttendGateDatabase = AttendGateDatabase.create(application)
     val preferencesStore = TerminalPreferencesStore(application, secretCipher)
-    val pinRateLimiter = PinRateLimiter()
+    val pinRateLimiter = PinRateLimiter(
+        persistence = com.example.core.security.FilePinLockoutPersistence(
+            java.io.File(application.filesDir, "security/pin_lockout.json")
+        )
+    )
     val voiceFeedbackController: VoiceFeedbackController = AndroidVoiceFeedbackManager(application, timeProvider)
     val faceEmbeddingEngine: FaceEmbeddingEngine = TfliteFaceEmbeddingEngine(application)
     val usbFingerprintDeviceManager = com.example.core.biometric.UsbFingerprintDeviceManager(application)

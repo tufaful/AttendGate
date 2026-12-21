@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -46,14 +49,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -75,11 +81,20 @@ fun AdminAuthScreen(
     val statusColors = LocalTerminalStatusColors.current
     val isSetup = state.activeAdminCount == 0
 
+    val focusManager = LocalFocusManager.current
     var fullName by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var linkedEmployeeCode by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
+    var showPin by remember { mutableStateOf(false) }
+
+    val pinTooShort = pin.isNotEmpty() && pin.length < 6
+    val pinMismatch = isSetup && confirmPin.isNotEmpty() && pin != confirmPin
+    val canSubmit = !state.authBusy &&
+        username.length >= 3 &&
+        pin.length >= 6 &&
+        (!isSetup || (fullName.trim().length >= 2 && confirmPin == pin))
 
     Box(
         modifier = Modifier
@@ -236,6 +251,11 @@ fun AdminAuthScreen(
                                 leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("admin_setup_name_input")
@@ -249,6 +269,8 @@ fun AdminAuthScreen(
                             leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("admin_username_input")
@@ -265,7 +287,11 @@ fun AdminAuthScreen(
                                 },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -275,10 +301,33 @@ fun AdminAuthScreen(
                             onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 12) pin = it },
                             label = { Text(strings.adminPinLabel) },
                             leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showPin = !showPin },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showPin) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (isBn) "পিন দেখুন বা লুকান" else "Toggle PIN visibility"
+                                    )
+                                }
+                            },
+                            isError = pinTooShort,
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                                imeAction = if (isSetup) ImeAction.Next else ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                onDone = {
+                                    if (canSubmit && !isSetup) {
+                                        viewModel.loginAdmin(username, pin, onAuthenticated)
+                                    }
+                                }
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("admin_pin_input")
@@ -290,13 +339,47 @@ fun AdminAuthScreen(
                                 onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 12) confirmPin = it },
                                 label = { Text(strings.adminPinConfirmLabel) },
                                 leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                isError = pinMismatch,
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.NumberPassword,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (canSubmit) {
+                                            viewModel.bootstrapSuperAdmin(fullName, username, pin, confirmPin, linkedEmployeeCode, onAuthenticated)
+                                        }
+                                    }
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("admin_setup_confirm_pin_input")
+                            )
+                        }
+
+                        val validationHint = when {
+                            isSetup && fullName.isNotEmpty() && fullName.trim().length < 2 -> {
+                                if (isBn) "পূর্ণ নাম কমপক্ষে ২ অক্ষরের দিন।" else "Enter at least 2 characters for full name."
+                            }
+                            username.isNotEmpty() && username.length < 3 -> {
+                                if (isBn) "ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে।" else "Username must be at least 3 characters."
+                            }
+                            pinTooShort -> {
+                                if (isBn) "পিন কমপক্ষে ৬ সংখ্যার হতে হবে।" else "PIN must be at least 6 digits."
+                            }
+                            pinMismatch -> {
+                                if (isBn) "দুটি পিন মেলেনি।" else "PINs do not match."
+                            }
+                            else -> null
+                        }
+                        if (validationHint != null) {
+                            Text(
+                                text = validationHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = statusColors.danger
                             )
                         }
 
@@ -336,7 +419,7 @@ fun AdminAuthScreen(
                                     viewModel.loginAdmin(username, pin, onAuthenticated)
                                 }
                             },
-                            enabled = !state.authBusy && username.length >= 3 && pin.length >= 6 && (!isSetup || fullName.trim().length >= 2),
+                            enabled = canSubmit,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -347,7 +430,7 @@ fun AdminAuthScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.Black
+                                    color = MaterialTheme.colorScheme.onPrimary
                                 )
                             } else {
                                 Text(
