@@ -16,10 +16,12 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.example.core.biometric.CanonicalFaceTransform
 import com.example.core.biometric.FaceCropAlignment
+import com.example.core.biometric.FaceLandmark5
 import com.example.core.biometric.FaceLightingNormalizer
 import com.example.core.biometric.FaceObservation
 import com.example.core.biometric.FaceQualityAnalyzer
 import com.example.core.biometric.QualityThresholds
+import com.example.core.biometric.SimilarityTransform2D
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
@@ -372,7 +374,32 @@ class FaceCameraAnalyzer(
 
         val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
         val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
-        val transform = FaceCropAlignment.computeTransform(
+        val noseBase = face.getLandmark(FaceLandmark.NOSE_BASE)?.position
+        val mouthLeft = face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
+        val mouthRight = face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
+        val hasEyes = leftEye != null && rightEye != null
+        val hasNose = noseBase != null
+        val hasMouth = mouthLeft != null || mouthRight != null
+        val landmarks5 = if (leftEye != null && rightEye != null && noseBase != null &&
+            mouthLeft != null && mouthRight != null
+        ) {
+            FaceLandmark5(
+                leftEyeX = leftEye.x,
+                leftEyeY = leftEye.y,
+                rightEyeX = rightEye.x,
+                rightEyeY = rightEye.y,
+                noseBaseX = noseBase.x,
+                noseBaseY = noseBase.y,
+                mouthLeftX = mouthLeft.x,
+                mouthLeftY = mouthLeft.y,
+                mouthRightX = mouthRight.x,
+                mouthRightY = mouthRight.y
+            )
+        } else {
+            null
+        }
+
+        val fallbackTransform = FaceCropAlignment.computeTransform(
             boxLeft = box.left.toFloat(),
             boxTop = box.top.toFloat(),
             boxRight = box.right.toFloat(),
@@ -383,22 +410,49 @@ class FaceCameraAnalyzer(
             rightEyeY = rightEye?.y,
             fallbackRollDegrees = face.headEulerAngleZ
         )
+        val outSize = fallbackTransform.cropSidePx.toInt().coerceIn(112, 224)
+        val sim5 = landmarks5?.let {
+            FaceCropAlignment.computeSimilarityTransform5Point(it, outSize = outSize)
+        }
 
         val rawCrop = if (preDecodedUpright != null) {
             runCatching {
-                extractAlignedFace(preDecodedUpright, transform, preRotatedDegrees = 0)
+                if (sim5 != null) {
+                    extractAlignedFace5Point(preDecodedUpright, sim5, outSize, preRotatedDegrees = 0)
+                } else {
+                    extractAlignedFace(preDecodedUpright, fallbackTransform, preRotatedDegrees = 0)
+                }
             }.getOrNull().also { preDecodedUpright.recycle() }
         } else if (imageProxy != null) {
             val sensorBitmap = runCatching { imageProxy.toBitmap() }.getOrNull()
             if (sensorBitmap != null) {
                 runCatching {
-                    extractAlignedFace(sensorBitmap, transform, preRotatedDegrees = rotation)
+                    if (sim5 != null) {
+                        extractAlignedFace5Point(sensorBitmap, sim5, outSize, preRotatedDegrees = rotation)
+                    } else {
+                        extractAlignedFace(sensorBitmap, fallbackTransform, preRotatedDegrees = rotation)
+                    }
                 }.getOrNull().also { sensorBitmap.recycle() }
             } else {
                 null
             }
         } else {
             null
+        }
+
+        val occlusionDetected = if (thresholds?.checkOcclusion != false) {
+            runCatching {
+                FaceQualityAnalyzer.detectOcclusion(
+                    bitmap = rawCrop,
+                    landmarksPresent = face.allLandmarks.isNotEmpty(),
+                    hasEyes = hasEyes,
+                    hasNose = hasNose,
+                    hasMouth = hasMouth,
+                    headEulerAngleY = face.headEulerAngleY
+                )
+            }.getOrDefault(false)
+        } else {
+            false
         }
 
         val finalCrop: Bitmap?
@@ -409,7 +463,8 @@ class FaceCameraAnalyzer(
             measuredLuma = rawLuma
             measuredSharpness = rawSharpness
             val failedPhotometric = thresholds != null && (
-                rawLuma < thresholds.minMeanLuma ||
+                (thresholds.checkOcclusion && occlusionDetected) ||
+                    rawLuma < thresholds.minMeanLuma ||
                     rawLuma > thresholds.maxMeanLuma ||
                     rawSharpness < thresholds.minSharpness
                 )
@@ -446,7 +501,9 @@ class FaceCameraAnalyzer(
                 meanLuma = measuredLuma,
                 sharpnessScore = measuredSharpness,
                 alignedFaceBitmap = finalCrop,
-                timestampMs = wallNow
+                timestampMs = wallNow,
+                occlusionDetected = occlusionDetected,
+                landmarks5 = landmarks5
             )
         )
     }
@@ -493,6 +550,39 @@ class FaceCameraAnalyzer(
         canvas.drawColor(Color.rgb(128, 128, 128))
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         canvas.drawBitmap(source, matrix, paint)
+        return output
+    }
+
+    private fun extractAlignedFace5Point(
+        source: Bitmap,
+        transform: SimilarityTransform2D,
+        outSize: Int,
+        preRotatedDegrees: Int
+    ): Bitmap {
+        val uprightMatrix = Matrix().apply {
+            when (preRotatedDegrees) {
+                90 -> {
+                    postRotate(90f)
+                    postTranslate(source.height.toFloat(), 0f)
+                }
+                180 -> {
+                    postRotate(180f)
+                    postTranslate(source.width.toFloat(), source.height.toFloat())
+                }
+                270 -> {
+                    postRotate(270f)
+                    postTranslate(0f, source.width.toFloat())
+                }
+            }
+        }
+        val simMatrix = Matrix().apply { setValues(transform.values) }
+        uprightMatrix.postConcat(simMatrix)
+
+        val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(Color.rgb(128, 128, 128))
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        canvas.drawBitmap(source, uprightMatrix, paint)
         return output
     }
 

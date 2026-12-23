@@ -85,6 +85,7 @@ import com.example.core.camera.FaceCameraAnalyzer
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.EnrollmentStatus
+import com.example.core.database.FaceTemplatePoseLabel
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
@@ -267,13 +268,22 @@ fun FaceEnrollmentScreen(
         } else {
             "Verifying and saving encrypted biometric template…"
         }
+        val poseLabels = listOf(
+            FaceTemplatePoseLabel.FRONT,
+            FaceTemplatePoseLabel.LEFT,
+            FaceTemplatePoseLabel.RIGHT,
+            FaceTemplatePoseLabel.FINAL
+        )
+        val poseSamples = vectors.mapIndexed { idx, vec ->
+            poseLabels.getOrElse(idx) { FaceTemplatePoseLabel.FINAL } to vec
+        }
         scope.launch {
-            adminViewModel.completeFaceEnrollment(
+            adminViewModel.completeFaceEnrollmentMultiTemplate(
                 employee = employee,
                 centroid = consistency.centroid,
+                poseSamples = poseSamples,
                 modelId = lastCapturedModelId.ifBlank { modelInfo.modelId },
                 modelSha256 = lastCapturedModelSha.ifBlank { modelInfo.sha256 },
-                sampleCount = vectors.size,
                 consistencyScore = consistency.meanSimilarity
             ).onSuccess {
                 saving = false

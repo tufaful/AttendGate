@@ -191,6 +191,7 @@ fun enrollmentQualityMessage(issue: QualityIssue?, isBengali: Boolean): String {
         QualityIssue.LOW_LIGHT -> if (isBengali) "আলো কম — মুখের দিকে আলো বাড়ান" else "Low light — improve facial lighting"
         QualityIssue.OVEREXPOSED -> if (isBengali) "অতিরিক্ত আলো — তীব্র আলো কমান" else "Too bright — reduce direct glare"
         QualityIssue.BLURRY -> if (isBengali) "ছবি ঝাপসা — নড়াচড়া থামান" else "Image blurry — hold steady"
+        QualityIssue.OCCLUDED_FACE -> if (isBengali) "মুখ আংশিক ঢাকা — মাস্ক বা কালো চশমা সরান" else "Face covered — remove mask or dark glasses"
     }
 }
 
@@ -537,6 +538,7 @@ fun EnrollmentQualityPills(
         QualityIssue.OFF_CENTER -> if (isBengali) "মাঝখানে আনুন" else "Center Face"
         QualityIssue.BAD_POSE -> if (isBengali) "ফ্রেমে রাখুন" else "Face Frame"
         QualityIssue.BLURRY -> if (isBengali) "স্থির থাকুন" else "Hold Steady"
+        QualityIssue.OCCLUDED_FACE -> if (isBengali) "মুখ ঢেকে আছে" else "Uncover Face"
         QualityIssue.MULTIPLE_FACES -> if (isBengali) "একাধিক মুখ" else "1 Face Only"
         QualityIssue.NO_FACE -> if (isBengali) "মুখ খুঁজছে…" else "Detecting…"
         QualityIssue.LOW_LIGHT, QualityIssue.OVEREXPOSED -> if (isBengali) "অবস্থান ঠিক আছে" else "Framed"

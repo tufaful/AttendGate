@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.core.audio.VoiceCue
 import com.example.core.audio.VoiceFeedbackController
+import com.example.core.biometric.AntiSpoofEngine
+import com.example.core.biometric.AntiSpoofModelInfo
 import com.example.core.biometric.FaceEmbeddingEngine
 import com.example.core.biometric.UsbFingerprintDeviceManager
 import com.example.core.common.ClockIntegrityTracker
@@ -18,6 +20,7 @@ import com.example.core.database.AttendanceCorrectionEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.EmploymentStatus
 import com.example.core.database.FaceEnrollmentEntity
+import com.example.core.database.FaceTemplatePoseLabel
 import com.example.core.database.PunchEventType
 import com.example.core.database.ShiftEntity
 import com.example.core.database.TerminalPunchMode
@@ -53,7 +56,8 @@ class AdminViewModel(
     private val deviceHealthMonitor: DeviceHealthMonitor,
     private val voiceFeedbackController: VoiceFeedbackController,
     private val usbDeviceManager: UsbFingerprintDeviceManager,
-    private val timeProvider: TimeProvider = SystemTimeProvider()
+    private val timeProvider: TimeProvider = SystemTimeProvider(),
+    private val antiSpoofEngine: AntiSpoofEngine? = null
 ) : ViewModel() {
 
     @Volatile
@@ -65,7 +69,8 @@ class AdminViewModel(
     private val _uiState = MutableStateFlow(
         AdminUiState(
             modelInfo = embeddingEngine.getModelInfo(),
-            availableModels = embeddingEngine.listAvailableModels()
+            availableModels = embeddingEngine.listAvailableModels(),
+            antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo()
         )
     )
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
@@ -102,8 +107,13 @@ class AdminViewModel(
         viewModelScope.launch {
             repository.activeEnrollmentsFlow.collect { list ->
                 val shaByEmployee = list.associate { e -> e.employeeId to e.modelSha256 }
+                val countByEmployee = list.groupingBy { it.employeeId }.eachCount()
                 _uiState.update {
-                    it.copy(enrolledEmployeeIds = shaByEmployee.keys, activeEnrollmentShaByEmployee = shaByEmployee)
+                    it.copy(
+                        enrolledEmployeeIds = shaByEmployee.keys,
+                        activeEnrollmentShaByEmployee = shaByEmployee,
+                        activeTemplateCountByEmployee = countByEmployee
+                    )
                 }
             }
         }
@@ -179,7 +189,8 @@ class AdminViewModel(
             it.copy(
                 deviceHealth = snap,
                 modelInfo = embeddingEngine.getModelInfo(),
-                availableModels = embeddingEngine.listAvailableModels()
+                availableModels = embeddingEngine.listAvailableModels(),
+                antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo()
             )
         }
     }
@@ -374,6 +385,28 @@ class AdminViewModel(
         return repository.enrollEmployeeFace(actor, employee, centroid, modelId, modelSha256, sampleCount, consistencyScore, true)
     }
 
+    suspend fun completeFaceEnrollmentMultiTemplate(
+        employee: EmployeeEntity,
+        centroid: FloatArray,
+        poseSamples: List<Pair<FaceTemplatePoseLabel, FloatArray>>,
+        modelId: String,
+        modelSha256: String,
+        consistencyScore: Float
+    ): Result<FaceEnrollmentEntity> {
+        recordAdminInteraction()
+        val actor = _uiState.value.currentAdmin ?: return Result.failure(SecurityException("Not authenticated"))
+        return repository.enrollEmployeeFaceMultiTemplate(
+            actor = actor,
+            employee = employee,
+            centroidEmbedding = centroid,
+            poseSamples = poseSamples,
+            modelId = modelId,
+            modelSha256 = modelSha256,
+            consistencyScore = consistencyScore,
+            consentGranted = true
+        )
+    }
+
     fun saveShift(
         existingId: String?,
         name: String,
@@ -461,6 +494,56 @@ class AdminViewModel(
         if (!current.isBuiltIn && current.modelKey.isNotBlank()) removeCustomTfliteModel(current.modelKey)
     }
 
+    fun importAntiSpoofModel(uri: Uri, displayName: String) {
+        val actor = _uiState.value.currentAdmin ?: return
+        recordAdminInteraction()
+        if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
+            toast(if (isBn) "অনুমতি নেই: CONFIGURE_TERMINAL প্রয়োজন।" else "Permission denied: CONFIGURE_TERMINAL required.")
+            return
+        }
+        val engine = antiSpoofEngine ?: run {
+            toast(if (isBn) "অ্যান্টি-স্পুফিং ইঞ্জিন পাওয়া যায়নি।" else "Anti-spoofing engine unavailable.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(antiSpoofActionBusy = true) }
+            val result = withContext(Dispatchers.IO) { engine.importModelFromUri(uri, displayName) }
+            result.onSuccess { info ->
+                _uiState.update { it.copy(antiSpoofActionBusy = false, antiSpoofModelInfo = info) }
+                repository.logAudit(
+                    "ADMIN", actor.id, actor.fullName,
+                    "ANTI_SPOOF_MODEL_IMPORTED", "TERMINAL", _uiState.value.config.terminalId,
+                    "Imported PAD model '${info.modelName}' (${info.inputWidth}x${info.inputHeight}, backend=${info.activeBackend})"
+                )
+                toast(if (isBn) "অ্যান্টি-স্পুফিং মডেল '${info.modelName}' যুক্ত হয়েছে।" else "Imported anti-spoof model '${info.modelName}'.")
+            }.onFailure { err ->
+                _uiState.update { it.copy(antiSpoofActionBusy = false, antiSpoofModelInfo = engine.getModelInfo()) }
+                toast(err.message ?: if (isBn) "অ্যান্টি-স্পুফিং মডেল লোড করা যায়নি।" else "Failed to import anti-spoof model.")
+            }
+        }
+    }
+
+    fun removeAntiSpoofModel() {
+        val actor = _uiState.value.currentAdmin ?: return
+        recordAdminInteraction()
+        if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
+            toast(if (isBn) "অনুমতি নেই: CONFIGURE_TERMINAL প্রয়োজন।" else "Permission denied: CONFIGURE_TERMINAL required.")
+            return
+        }
+        val engine = antiSpoofEngine ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(antiSpoofActionBusy = true) }
+            val info = withContext(Dispatchers.IO) { engine.removeCustomModel() }
+            _uiState.update { it.copy(antiSpoofActionBusy = false, antiSpoofModelInfo = info) }
+            repository.logAudit(
+                "ADMIN", actor.id, actor.fullName,
+                "ANTI_SPOOF_MODEL_REMOVED", "TERMINAL", _uiState.value.config.terminalId,
+                "Removed custom PAD model; reverted to built-in signal screening"
+            )
+            toast(if (isBn) "কাস্টম মডেল সরিয়ে বিল্ট-ইন স্ক্রিনিং চালু করা হয়েছে।" else "Removed custom model; using built-in signal screening.")
+        }
+    }
+
     fun updatePunchPolicy(
         mode: TerminalPunchMode = _uiState.value.config.terminalPunchMode,
         minInToOutGapMinutes: Int = _uiState.value.config.minInToOutGapMinutes,
@@ -493,9 +576,24 @@ class AdminViewModel(
             return
         }
         val prevLang = _uiState.value.config.language
+        val prevHwMode = _uiState.value.config.hardwareAccelerationMode
         viewModelScope.launch {
             prefsStore.updateConfig(transform)
-            if (prefsStore.getConfig().language != prevLang) voiceFeedbackController.refreshLanguageStatus()
+            val updated = prefsStore.getConfig()
+            if (updated.language != prevLang) voiceFeedbackController.refreshLanguageStatus()
+            if (updated.hardwareAccelerationMode != prevHwMode) {
+                withContext(Dispatchers.IO) {
+                    embeddingEngine.setHardwareAccelerationMode(updated.hardwareAccelerationMode)
+                    antiSpoofEngine?.setHardwareAccelerationMode(updated.hardwareAccelerationMode)
+                }
+                _uiState.update {
+                    it.copy(
+                        modelInfo = embeddingEngine.getModelInfo(),
+                        availableModels = embeddingEngine.listAvailableModels(),
+                        antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo()
+                    )
+                }
+            }
             repository.logAudit("ADMIN", actor.id, actor.fullName, "CONFIG_UPDATED", "TERMINAL", _uiState.value.config.terminalId, "Updated terminal configuration")
             toast(if (isBn) "কনফিগারেশন সংরক্ষিত হয়েছে।" else "Configuration saved.")
         }
@@ -545,7 +643,8 @@ class AdminViewModel(
                         deviceHealthMonitor = container.deviceHealthMonitor,
                         voiceFeedbackController = container.voiceFeedbackController,
                         usbDeviceManager = container.usbFingerprintDeviceManager,
-                        timeProvider = container.timeProvider
+                        timeProvider = container.timeProvider,
+                        antiSpoofEngine = container.antiSpoofEngine
                     ) as T
             }
     }

@@ -1,6 +1,7 @@
 package com.example.feature.administration
 
 import com.example.core.audio.VoiceEngineStatus
+import com.example.core.biometric.AntiSpoofModelInfo
 import com.example.core.biometric.BiometricModelOption
 import com.example.core.biometric.ModelInfo
 import com.example.core.database.AdminUserEntity
@@ -35,6 +36,7 @@ data class AdminUiState(
     val employees: List<EmployeeEntity> = emptyList(),
     val enrolledEmployeeIds: Set<String> = emptySet(),
     val activeEnrollmentShaByEmployee: Map<String, String> = emptyMap(),
+    val activeTemplateCountByEmployee: Map<String, Int> = emptyMap(),
     val shifts: List<ShiftEntity> = emptyList(),
     val recentPunches: List<PunchEventEntity> = emptyList(),
     val corrections: List<AttendanceCorrectionEntity> = emptyList(),
@@ -43,6 +45,8 @@ data class AdminUiState(
     val modelInfo: ModelInfo = ModelInfo(isAvailable = false),
     val availableModels: List<BiometricModelOption> = emptyList(),
     val modelActionBusy: Boolean = false,
+    val antiSpoofModelInfo: AntiSpoofModelInfo = AntiSpoofModelInfo(),
+    val antiSpoofActionBusy: Boolean = false,
     val voiceStatus: VoiceEngineStatus = VoiceEngineStatus(),
     val deviceHealth: DeviceHealthSnapshot? = null,
     val reportType: ReportType = ReportType.DAILY,

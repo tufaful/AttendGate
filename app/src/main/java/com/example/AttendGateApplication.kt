@@ -3,7 +3,9 @@ package com.example
 import android.app.Application
 import com.example.core.audio.AndroidVoiceFeedbackManager
 import com.example.core.audio.VoiceFeedbackController
+import com.example.core.biometric.AntiSpoofEngine
 import com.example.core.biometric.FaceEmbeddingEngine
+import com.example.core.biometric.TfliteAntiSpoofEngine
 import com.example.core.biometric.TfliteFaceEmbeddingEngine
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.common.SystemTimeProvider
@@ -36,6 +38,7 @@ class AppContainer(application: Application) {
     )
     val voiceFeedbackController: VoiceFeedbackController = AndroidVoiceFeedbackManager(application, timeProvider)
     val faceEmbeddingEngine: FaceEmbeddingEngine = TfliteFaceEmbeddingEngine(application)
+    val antiSpoofEngine: AntiSpoofEngine = TfliteAntiSpoofEngine(application)
     val usbFingerprintDeviceManager = com.example.core.biometric.UsbFingerprintDeviceManager(application)
     val attendanceRepository = AttendanceRepository(
         db = database,

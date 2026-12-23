@@ -1,6 +1,8 @@
 package com.example.feature.terminal
 
 import android.graphics.Bitmap
+import com.example.core.biometric.AntiSpoofEngine
+import com.example.core.biometric.AntiSpoofResult
 import com.example.core.biometric.EmbeddingResult
 import com.example.core.biometric.EnrolledTemplate
 import com.example.core.biometric.FaceEmbeddingEngine
@@ -9,14 +11,32 @@ import com.example.core.biometric.FaceMatcher
 import com.example.core.biometric.ModelNormalizationMode
 import com.example.core.database.TerminalState
 import com.example.core.settings.TerminalConfig
+import kotlin.math.abs
 
 internal sealed interface FaceRecognitionOutcome {
     data class Matched(
         val employeeId: String,
-        val confidence: Float
-    ) : FaceRecognitionOutcome
+        val confidence: Float,
+        val marginToSecond: Float = 1f,
+        val matchedVector: FloatArray = FloatArray(0),
+        val modelSha256: String = "",
+        val antiSpoofPassed: Boolean = true
+    ) : FaceRecognitionOutcome {
+        override fun equals(other: Any?): Boolean =
+            other is Matched && employeeId == other.employeeId && confidence == other.confidence
 
-    data class RetryQuietly(val keepLivenessForRetry: Boolean = true) : FaceRecognitionOutcome
+        override fun hashCode(): Int = employeeId.hashCode()
+    }
+
+    data class RetryQuietly(
+        val keepLivenessForRetry: Boolean = true,
+        val pendingBorderlineEmbedding: FloatArray? = null
+    ) : FaceRecognitionOutcome {
+        override fun equals(other: Any?): Boolean =
+            other is RetryQuietly && keepLivenessForRetry == other.keepLivenessForRetry
+
+        override fun hashCode(): Int = keepLivenessForRetry.hashCode()
+    }
 
     data class Failed(
         val state: TerminalState,
@@ -29,6 +49,7 @@ internal sealed interface FaceRecognitionOutcome {
 }
 
 internal object TerminalFaceProcessor {
+    const val BORDERLINE_BAND = 0.04f
 
     suspend fun extractAndMatch(
         embeddingEngine: FaceEmbeddingEngine,
@@ -36,8 +57,32 @@ internal object TerminalFaceProcessor {
         normMode: ModelNormalizationMode,
         cachedTemplates: List<EnrolledTemplate>,
         config: TerminalConfig,
-        shouldReportNoMatch: () -> Boolean
+        shouldReportNoMatch: () -> Boolean,
+        antiSpoofEngine: AntiSpoofEngine? = null,
+        previousBorderlineEmbedding: FloatArray? = null
     ): FaceRecognitionOutcome {
+        val antiSpoofPassed = if (antiSpoofEngine != null && config.antiSpoofingEnabled) {
+            when (
+                val spoofCheck = antiSpoofEngine.evaluate(
+                    alignedFaceBitmap = crop,
+                    sensitivity = config.antiSpoofingSensitivity,
+                    enabled = true
+                )
+            ) {
+                is AntiSpoofResult.Spoof -> return FaceRecognitionOutcome.Failed(
+                    state = TerminalState.LIVENESS_FAILED,
+                    code = "ANTI_SPOOF_FAILED",
+                    detail = spoofCheck.reason,
+                    bestScore = spoofCheck.liveScore,
+                    thresholdUsed = config.antiSpoofingSensitivity
+                )
+                is AntiSpoofResult.Pass -> true
+                is AntiSpoofResult.Skipped -> true
+            }
+        } else {
+            true
+        }
+
         return when (val embeddingResult = embeddingEngine.extractEmbedding(crop, normMode)) {
             is EmbeddingResult.ModelUnavailable -> FaceRecognitionOutcome.Failed(
                 state = TerminalState.UNKNOWN_FACE,
@@ -50,19 +95,48 @@ internal object TerminalFaceProcessor {
                 detail = embeddingResult.reason
             )
             is EmbeddingResult.Success -> {
+                val isSecondBorderlineFrame = config.borderlineDoubleFrameEnabled &&
+                    previousBorderlineEmbedding != null &&
+                    previousBorderlineEmbedding.size == embeddingResult.vector.size
+
+                val probeVector = if (isSecondBorderlineFrame) {
+                    FaceMatcher.averageAndNormalizeEmbeddings(
+                        previousBorderlineEmbedding,
+                        embeddingResult.vector
+                    )
+                } else {
+                    embeddingResult.vector
+                }
+
                 when (
                     val match = FaceMatcher.match(
-                        probe = embeddingResult.vector,
+                        probe = probeVector,
                         probeModelSha256 = embeddingResult.modelSha256,
                         candidates = cachedTemplates,
                         threshold = config.matchThreshold,
                         ambiguityMargin = config.ambiguityMargin
                     )
                 ) {
-                    is FaceMatchResult.Matched -> FaceRecognitionOutcome.Matched(
-                        employeeId = match.employeeId,
-                        confidence = match.confidence
-                    )
+                    is FaceMatchResult.Matched -> {
+                        val isBorderline = config.borderlineDoubleFrameEnabled &&
+                            !isSecondBorderlineFrame &&
+                            abs(match.confidence - config.matchThreshold) <= BORDERLINE_BAND
+                        if (isBorderline) {
+                            FaceRecognitionOutcome.RetryQuietly(
+                                keepLivenessForRetry = true,
+                                pendingBorderlineEmbedding = embeddingResult.vector
+                            )
+                        } else {
+                            FaceRecognitionOutcome.Matched(
+                                employeeId = match.employeeId,
+                                confidence = match.confidence,
+                                marginToSecond = match.marginToSecond,
+                                matchedVector = probeVector,
+                                modelSha256 = embeddingResult.modelSha256,
+                                antiSpoofPassed = antiSpoofPassed
+                            )
+                        }
+                    }
                     is FaceMatchResult.Ambiguous -> FaceRecognitionOutcome.Failed(
                         state = TerminalState.UNKNOWN_FACE,
                         code = "AMBIGUOUS_MATCH",
@@ -72,7 +146,15 @@ internal object TerminalFaceProcessor {
                         thresholdUsed = config.matchThreshold
                     )
                     is FaceMatchResult.NoMatch -> {
-                        if (!shouldReportNoMatch()) {
+                        val isBorderline = config.borderlineDoubleFrameEnabled &&
+                            !isSecondBorderlineFrame &&
+                            abs(match.bestScore - config.matchThreshold) <= BORDERLINE_BAND
+                        if (isBorderline) {
+                            FaceRecognitionOutcome.RetryQuietly(
+                                keepLivenessForRetry = true,
+                                pendingBorderlineEmbedding = embeddingResult.vector
+                            )
+                        } else if (!shouldReportNoMatch()) {
                             FaceRecognitionOutcome.RetryQuietly(keepLivenessForRetry = true)
                         } else {
                             FaceRecognitionOutcome.Failed(

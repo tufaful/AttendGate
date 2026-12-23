@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.biometric.HardwareAccelerationMode
 import com.example.core.biometric.ModelNormalizationMode
 import com.example.core.database.TerminalPunchMode
 import com.example.core.database.TerminalStatus
@@ -59,6 +60,12 @@ data class TerminalConfig(
     val selectedModelKey: String = "bundled:facenet_512",
     val installedModelName: String = "",
     val installedModelSha256: String = "",
+    val hardwareAccelerationMode: HardwareAccelerationMode = HardwareAccelerationMode.AUTO_GPU_FALLBACK,
+    val antiSpoofingEnabled: Boolean = true,
+    val antiSpoofingSensitivity: Float = 0.55f,
+    val adaptiveTemplateUpdateEnabled: Boolean = false,
+    val occlusionDetectionEnabled: Boolean = true,
+    val borderlineDoubleFrameEnabled: Boolean = true,
     val wallpaperTheme: String = "AZURE",
     val wallpaperUri: String? = null
 )
@@ -103,6 +110,12 @@ class TerminalPreferencesStore(
         val MODEL_SHA256 = stringPreferencesKey("model_sha256")
         val MODEL_NORMALIZATION = stringPreferencesKey("model_normalization_mode")
         val ADAPTIVE_LIGHTING = booleanPreferencesKey("adaptive_lighting_enabled")
+        val HARDWARE_ACCEL_MODE = stringPreferencesKey("hardware_acceleration_mode")
+        val ANTI_SPOOFING_ENABLED = booleanPreferencesKey("anti_spoofing_enabled")
+        val ANTI_SPOOFING_SENSITIVITY = floatPreferencesKey("anti_spoofing_sensitivity")
+        val ADAPTIVE_TEMPLATE_UPDATE = booleanPreferencesKey("adaptive_template_update_enabled")
+        val OCCLUSION_DETECTION_ENABLED = booleanPreferencesKey("occlusion_detection_enabled")
+        val BORDERLINE_DOUBLE_FRAME = booleanPreferencesKey("borderline_double_frame_enabled")
         val WALLPAPER_THEME = stringPreferencesKey("wallpaper_theme")
         val WALLPAPER_URI = stringPreferencesKey("wallpaper_uri")
     }
@@ -152,6 +165,16 @@ class TerminalPreferencesStore(
             selectedModelKey = p[Keys.SELECTED_MODEL_KEY] ?: "bundled:facenet_512",
             installedModelName = p[Keys.MODEL_NAME] ?: "",
             installedModelSha256 = p[Keys.MODEL_SHA256] ?: "",
+            hardwareAccelerationMode = runCatching {
+                HardwareAccelerationMode.valueOf(
+                    p[Keys.HARDWARE_ACCEL_MODE] ?: HardwareAccelerationMode.AUTO_GPU_FALLBACK.name
+                )
+            }.getOrDefault(HardwareAccelerationMode.AUTO_GPU_FALLBACK),
+            antiSpoofingEnabled = p[Keys.ANTI_SPOOFING_ENABLED] ?: true,
+            antiSpoofingSensitivity = (p[Keys.ANTI_SPOOFING_SENSITIVITY] ?: 0.55f).coerceIn(0.25f, 0.90f),
+            adaptiveTemplateUpdateEnabled = p[Keys.ADAPTIVE_TEMPLATE_UPDATE] ?: false,
+            occlusionDetectionEnabled = p[Keys.OCCLUSION_DETECTION_ENABLED] ?: true,
+            borderlineDoubleFrameEnabled = p[Keys.BORDERLINE_DOUBLE_FRAME] ?: true,
             wallpaperTheme = p[Keys.WALLPAPER_THEME] ?: "AZURE",
             wallpaperUri = p[Keys.WALLPAPER_URI]
         )
@@ -205,6 +228,12 @@ class TerminalPreferencesStore(
         p[Keys.SELECTED_MODEL_KEY] = updated.selectedModelKey
         p[Keys.MODEL_NAME] = updated.installedModelName
         p[Keys.MODEL_SHA256] = updated.installedModelSha256
+        p[Keys.HARDWARE_ACCEL_MODE] = updated.hardwareAccelerationMode.name
+        p[Keys.ANTI_SPOOFING_ENABLED] = updated.antiSpoofingEnabled
+        p[Keys.ANTI_SPOOFING_SENSITIVITY] = updated.antiSpoofingSensitivity.coerceIn(0.25f, 0.90f)
+        p[Keys.ADAPTIVE_TEMPLATE_UPDATE] = updated.adaptiveTemplateUpdateEnabled
+        p[Keys.OCCLUSION_DETECTION_ENABLED] = updated.occlusionDetectionEnabled
+        p[Keys.BORDERLINE_DOUBLE_FRAME] = updated.borderlineDoubleFrameEnabled
         p[Keys.WALLPAPER_THEME] = updated.wallpaperTheme
         p[Keys.WALLPAPER_URI] = updated.wallpaperUri.orEmpty()
     }

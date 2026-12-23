@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.biometric.HardwareAccelerationMode
 import com.example.core.biometric.ModelNormalizationMode
 import com.example.core.database.TerminalPunchMode
 import com.example.core.designsystem.LocalTerminalStatusColors
@@ -322,6 +323,70 @@ internal fun BiometricPolicyCard(
             if (isBn) "কড়া চোখের পলক বাধ্যতামূলক (না থাকলে অটো-ডিটেক্ট)" else "Require Natural Blink (off = ZKTeco fast auto-detect)",
             cfg.requireBlinkForLiveness
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(requireBlinkForLiveness = v) } }
+        ToggleLine(
+            label = if (isBn) "মাস্ক/রোদচশমা (Occlusion) শনাক্তকরণ" else "Occlusion Detection (Mask / Dark Glasses)",
+            checked = cfg.occlusionDetectionEnabled,
+            modifier = Modifier.testTag("occlusion_detection_toggle")
+        ) { v -> if (canConfig) viewModel.updateConfig { it.copy(occlusionDetectionEnabled = v) } }
+        ToggleLine(
+            label = if (isBn) "সীমান্তবর্তী স্কোরে ২-ফ্রেম যাচাই (Double-Frame)" else "Borderline Double-Frame Confirmation",
+            checked = cfg.borderlineDoubleFrameEnabled,
+            modifier = Modifier.testTag("borderline_double_frame_toggle")
+        ) { v -> if (canConfig) viewModel.updateConfig { it.copy(borderlineDoubleFrameEnabled = v) } }
+        HorizontalDivider(color = statusColors.borderSubtle)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isBn) "হার্ডওয়্যার অ্যাক্সিলারেশন" else "Hardware Acceleration",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            StatusBadge(
+                text = when (state.modelInfo.activeBackend) {
+                    "GPU" -> if (isBn) "সক্রিয়: GPU" else "Active: GPU"
+                    "CPU_FALLBACK" -> if (isBn) "CPU (ফলব্যাক)" else "Active: CPU Fallback"
+                    else -> if (isBn) "সক্রিয়: CPU" else "Active: CPU"
+                },
+                color = if (state.modelInfo.activeBackend == "GPU") statusColors.verified else statusColors.info
+            )
+        }
+        val hwOptions = listOf(
+            Triple(HardwareAccelerationMode.AUTO_GPU_FALLBACK, if (isBn) "অটো (GPU/CPU)" else "Auto GPU/CPU", "hw_accel_auto_gpu"),
+            Triple(HardwareAccelerationMode.CPU_ONLY, if (isBn) "শুধু CPU" else "CPU Only", "hw_accel_cpu_only")
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            hwOptions.forEachIndexed { idx, (mode, label, tag) ->
+                SegmentedButton(
+                    selected = cfg.hardwareAccelerationMode == mode,
+                    onClick = { if (canConfig) viewModel.updateConfig { it.copy(hardwareAccelerationMode = mode) } },
+                    enabled = canConfig,
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = hwOptions.size),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(tag)
+                ) {
+                    Text(label, maxLines = 1)
+                }
+            }
+        }
+        HorizontalDivider(color = statusColors.borderSubtle)
+        ToggleLine(
+            label = if (isBn) "অ্যাডাপ্টিভ টেমপ্লেট অটো-আপডেট (ডিফল্ট বন্ধ)" else "Adaptive Template Auto-Update (Default OFF)",
+            checked = cfg.adaptiveTemplateUpdateEnabled,
+            modifier = Modifier.testTag("adaptive_template_update_toggle")
+        ) { v -> if (canConfig) viewModel.updateConfig { it.copy(adaptiveTemplateUpdateEnabled = v) } }
+        Text(
+            text = if (isBn) {
+                "চালু থাকলে শুধু ৮৫%+ মিল, ১৪%+ পার্থক্য, লাইভনেস ও অ্যান্টি-স্পুফ পাস করলে এবং ২৪ ঘণ্টা পরপর সেন্ট্রয়েড টেমপ্লেট ১০% EMA আপডেট হবে (অডিট লগসহ)।"
+            } else {
+                "Opt-in only: updates the centroid template (10% EMA) only when liveness & anti-spoof pass with ≥85% confidence, ≥14% margin, and ≥24h cooldown. Always audit-logged."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text(
             text = if (isBn) {
                 "পোস্ট-পাঞ্চ কার্ড স্থায়িত্ব: ${formatLocalizedNumber(holdSeconds.toInt(), language)} সেকেন্ড"

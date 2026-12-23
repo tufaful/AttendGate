@@ -1,0 +1,142 @@
+# AttendGate Biometric Pipeline & Schema Guide
+
+This technical guide documents AttendGate's on-device face recognition, passive anti-spoofing (PAD), hardware acceleration, multi-template storage, and safe adaptation architecture.
+
+---
+
+## 1. End-to-End Frame Pipeline
+
+```text
+CameraX ImageAnalysis (1280×720, FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+   │  STRATEGY_KEEP_ONLY_LATEST
+   ▼
+ML Kit Face Detection (Fast/Landmarks/Classification)
+   │  Extracts bounding box, Euler angles, eye-open probs, 5 landmarks
+   ▼
+Geometric Pre-Filter (FaceQualityAnalyzer.evaluateGeometry)
+   │  Rejects NO_FACE, MULTIPLE_FACES, TOO_FAR, TOO_CLOSE, OFF_CENTER, BAD_POSE
+   ▼
+Canonical Face Crop Alignment (FaceCropAlignment)
+   │  1) Primary: 5-point Umeyama similarity warp (2 eyes, nose base, 2 mouth corners)
+   │     • Orders eyes & mouth corners left-to-right for mirrored front cameras
+   │     • Rejects extreme/collapsed/inverted fits (rot > 42°, mean err > 22% outSize)
+   │  2) Fallback: 2-point eye-leveling canonical crop (or bounding-box roll)
+   ▼
+Quality & Occlusion Gate (FaceQualityAnalyzer)
+   │  • 96×96 central core (10%..90%) Rec.601 luminance & Laplacian sharpness
+   │  • Occlusion check: frontal landmark presence + dark-sunglasses & lower-face mask heuristics
+   ▼
+Adaptive Lighting Normalization (FaceLightingNormalizer)
+   │  Low-light lift & harsh-glare compression (configurable toggle)
+   ▼
+Active Liveness Verification (LivenessDetector)
+   │  Natural blink cycle or fast micro-parallax head motion
+   ▼
+Hybrid Passive Anti-Spoofing (TfliteAntiSpoofEngine + AntiSpoofAnalyzer)
+   │  Short-circuits before embedding inference on spoof detection (`ANTI_SPOOF_FAILED`)
+   ▼
+LiteRT Embedding Inference (TfliteFaceEmbeddingEngine)
+   │  GPU Delegate (`litert-gpu:1.4.0`) with automatic CPU fallback
+   ▼
+Fast Pre-Normalized Matching & Borderline Double-Frame Check
+   │  • Pre-normalized dot product skips `sqrt` when ‖v‖² ≈ 1
+   │  • Best-of-N grouping by `employeeId` prevents self-ambiguity rejections
+   │  • Averages 2 consecutive frames when similarity lands in `[threshold - 0.04, threshold + 0.04]`
+   ▼
+AttendanceStateMachine ──▶ Room v2 Immutable Ledger
+```
+
+---
+
+## 2. Hybrid Passive Anti-Spoofing (PAD)
+
+AttendGate **does not** bundle fabricated or dummy ML anti-spoofing weights. Screening works in two layers:
+
+### A. Built-In Physical Signal Screening (`AntiSpoofAnalyzer`)
+Analyzes a `96×96` aligned face crop directly on-device:
+| Signal | What It Detects | Primary Failure Code |
+| :--- | :--- | :--- |
+| **High-Frequency Moiré Energy** | Alternating pixel gradient reversals from phone/laptop screen subpixel grids. | `SCREEN_MOIRE_DETECTED` |
+| **Specular Glare Ratio** | Clipped near-white flat highlights (`max ≥ 248`, `max - min ≤ 14`) across >8% of inner crop. | `SPECULAR_GLARE_DETECTED` |
+| **Straight Border Edges** | Persistent rectangular bezel/printed-photo edge gradients along the `5%–8%` margin. | `RECTANGULAR_BORDER_DETECTED` |
+| **Texture Variance** | Featureless/flat luminance variance (`std < 13.0`, penalty capped at `0.55`). | `FLAT_TEXTURE_REPRINT` |
+
+### B. Optional Pluggable `.tflite` PAD Model (`TfliteAntiSpoofEngine`)
+Administrators can import a real presentation-attack detection model under **Admin → Settings → Anti-Spoofing (Passive Liveness)** (stored in `filesDir/models/antispoof/pad_model.tflite`).
+
+- **Supported Formats:** Valid `TFL3` header, file size `50 KB – 50 MB`.
+- **Input Tensor Contract:** `[1, H, W, 3]` (`FLOAT32` normalized to `[0, 1]` or `UINT8`).
+- **Output Tensor Contract:**
+  - `[1, 1]`: Sigmoid live probability (or raw logit converted via sigmoid).
+  - `[1, 2]`: 2-class softmax (index `1` = live/real, index `0` = spoof — MiniFASNet binary convention).
+  - `[1, 3]`: 3-class softmax (index `1` = real face, indices `0`/`2` = spoof — Silent-Face convention).
+- **Hybrid Scoring:** When a custom PAD model is loaded, final live score is **`0.75 × modelLiveScore + 0.25 × signalLiveScore`** compared against `antiSpoofingSensitivity` (range `0.25–0.90`, default `0.55`). Removing the custom model reverts seamlessly to built-in signal screening.
+
+---
+
+## 3. Hardware Acceleration & Safe Fallback
+
+Configured via `hardwareAccelerationMode` in `TerminalConfig`:
+- **`AUTO_GPU_FALLBACK` (Default):** Initializes `GpuDelegate` on both the face embedding interpreter and any loaded custom PAD interpreter. If the device GPU driver rejects the model or lacks delegate support, creation fails safely and re-initializes on `2–4` CPU threads, reporting backend status **`CPU_FALLBACK`**.
+- **`CPU_ONLY`:** Always runs on CPU threads (`2–4`), reporting **`CPU`**.
+
+The active backend (`GPU`, `CPU`, or `CPU Fallback`) is surfaced live in **Admin → Settings → Biometric & Liveness Policy** and inside **Anti-Spoofing (Passive Liveness)**.
+
+---
+
+## 4. Pose-Gated Enrollment & Multi-Template Storage
+
+### 4-Step Guided Capture (`FaceEnrollmentScreen`)
+1. **`FRONT` (`STRAIGHT`):** `|yaw| ≤ 5.5°`, `|pitch| ≤ 9.0°`, `|roll| ≤ 8.5°`
+2. **`LEFT` (`SLIGHT_LEFT`):** Screen-relative slight left turn (`5.0°–19.5°`)
+3. **`RIGHT` (`SLIGHT_RIGHT`):** Screen-relative slight right turn (`-19.5°` to `-5.0°`)
+4. **`FINAL` (`STRAIGHT`):** Second frontal verification frame
+
+Frames are rejected unless both eyes are open (`≥ 0.45`), framing/sharpness pass, and the exact target pose matches. After step 4, capture pauses in **Review State**:
+- Displays pairwise sample consistency (minimum `60%`).
+- Tapping any thumbnail retakes **only that pose slot**.
+- Saving happens **only** after pressing **Confirm & Save**.
+
+### Room Schema v2 & Non-Destructive Migration (`MIGRATION_1_2`)
+Database version is `2` (`attendgate_terminal.db`). Existing v1 installations upgrade automatically without losing data:
+
+| Added Column (`face_enrollments`) | Default (Legacy v1 Rows) | Multi-Template Values (New Enrollments) |
+| :--- | :--- | :--- |
+| `templateGroupId` *(indexed)* | `""` | Shared UUID linking the 1 centroid + 4 pose rows |
+| `sampleKind` | `"CENTROID"` | `"CENTROID"`, `"POSE_SUBTEMPLATE"`, or `"ADAPTED"` |
+| `poseLabel` | `"LEGACY"` | `"FRONT"`, `"LEFT"`, `"RIGHT"`, `"FINAL"`, or `"LEGACY"` |
+
+- **Legacy Compatibility:** Existing single-template rows remain active (`1T` badge) and match normally alongside newer multi-template employees (`5T` badge).
+- **Duplicate Prevention:** Cross-employee duplicate checks continue to run across all active templates while excluding the target employee during re-enrollment.
+
+---
+
+## 5. Opt-In Adaptive EMA Template Update
+
+Adaptive template updating helps keep the centroid accurate as lighting or appearance shifts gradually over months. It is **strictly disabled by default** (`adaptiveTemplateUpdateEnabled = false`).
+
+When enabled in **Admin → Settings**, `AttendanceBiometricOperations.maybeAdaptEmployeeTemplate(...)` runs asynchronously after a recorded punch and updates **only** the `CENTROID`/`ADAPTED` row (never touching `POSE_SUBTEMPLATE` rows) when **all** gates pass:
+1. Setting `adaptiveTemplateUpdateEnabled == true`.
+2. Active liveness check **passed**.
+3. Passive anti-spoofing check **passed**.
+4. Match confidence **≥ `0.85`**.
+5. Margin to second-best distinct employee **≥ `0.14`**.
+6. Active model SHA-256 matches the enrolled template.
+7. At least **24 hours** have elapsed since the template's last creation/adaptation timestamp.
+
+The blended vector is `L2Normalize(0.90 × existing + 0.10 × new)`, re-encrypted via Android Keystore AES-256-GCM, marked `sampleKind = "ADAPTED"`, and permanently recorded in the audit log as **`FACE_TEMPLATE_ADAPTED`**.
+
+---
+
+## 6. Default Terminal Configuration Values
+
+| Preference Key | Default | Description |
+| :--- | :--- | :--- |
+| `hardwareAccelerationMode` | `AUTO_GPU_FALLBACK` | LiteRT GPU delegate with safe CPU fallback |
+| `antiSpoofingEnabled` | `true` | Hybrid passive anti-spoofing screening |
+| `antiSpoofingSensitivity` | `0.55f` | Score threshold & penalty scaling (`0.25–0.90`) |
+| `occlusionDetectionEnabled` | `true` | Mask / dark sunglasses rejection |
+| `borderlineDoubleFrameEnabled` | `true` | 2-frame averaging within `±0.04` of `matchThreshold` |
+| `adaptiveTemplateUpdateEnabled` | `false` | Opt-in 10% EMA centroid drift update (**OFF by default**) |
+| `matchThreshold` | `0.58f` | Cosine similarity match threshold (`0.42–0.90`) |
+| `ambiguityMargin` | `0.08f` | Minimum gap between top-2 distinct employees |

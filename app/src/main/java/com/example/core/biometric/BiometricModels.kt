@@ -9,6 +9,24 @@ enum class ModelNormalizationMode {
     FACE_NET_WHITENING
 }
 
+enum class HardwareAccelerationMode {
+    AUTO_GPU_FALLBACK,
+    CPU_ONLY
+}
+
+data class FaceLandmark5(
+    val leftEyeX: Float,
+    val leftEyeY: Float,
+    val rightEyeX: Float,
+    val rightEyeY: Float,
+    val noseBaseX: Float,
+    val noseBaseY: Float,
+    val mouthLeftX: Float,
+    val mouthLeftY: Float,
+    val mouthRightX: Float,
+    val mouthRightY: Float
+)
+
 data class ModelInfo(
     val isAvailable: Boolean,
     val modelKey: String = "",
@@ -20,8 +38,36 @@ data class ModelInfo(
     val embeddingDim: Int = 0,
     val sha256: String = "",
     val fileSizeBytes: Long = 0L,
+    val activeBackend: String = "CPU",
     val errorReason: String? = null
 )
+
+data class AntiSpoofModelInfo(
+    val isCustomModelLoaded: Boolean = false,
+    val modelName: String = "",
+    val inputWidth: Int = 0,
+    val inputHeight: Int = 0,
+    val sha256: String = "",
+    val fileSizeBytes: Long = 0L,
+    val activeBackend: String = "BUILTIN_HEURISTIC",
+    val errorReason: String? = null
+)
+
+sealed interface AntiSpoofResult {
+    data class Pass(
+        val liveScore: Float,
+        val source: String,
+        val reason: String = "LIVE_VERIFIED"
+    ) : AntiSpoofResult
+
+    data class Spoof(
+        val liveScore: Float,
+        val source: String,
+        val reason: String
+    ) : AntiSpoofResult
+
+    data class Skipped(val reason: String = "DISABLED") : AntiSpoofResult
+}
 
 data class BiometricModelOption(
     val key: String,
@@ -51,7 +97,9 @@ data class FaceObservation(
     val sharpnessScore: Float,
     /** Aligned cropped face bitmap (caller recycles when done if needed). */
     val alignedFaceBitmap: Bitmap?,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val occlusionDetected: Boolean = false,
+    val landmarks5: FaceLandmark5? = null
 )
 
 enum class QualityIssue {
@@ -63,7 +111,8 @@ enum class QualityIssue {
     BAD_POSE,
     LOW_LIGHT,
     OVEREXPOSED,
-    BLURRY
+    BLURRY,
+    OCCLUDED_FACE
 }
 
 sealed interface FaceQualityResult {
@@ -92,7 +141,11 @@ data class EnrolledTemplate(
     val employeeId: String,
     val employeeCode: String,
     val embedding: FloatArray,
-    val modelSha256: String
+    val modelSha256: String,
+    val templateGroupId: String = "",
+    val sampleKind: String = "CENTROID",
+    val poseLabel: String = "LEGACY",
+    val createdAtUtcMs: Long = 0L
 ) {
     override fun equals(other: Any?): Boolean = other is EnrolledTemplate && enrollmentId == other.enrollmentId
     override fun hashCode(): Int = enrollmentId.hashCode()
@@ -103,7 +156,9 @@ sealed interface FaceMatchResult {
         val employeeId: String,
         val employeeCode: String,
         val confidence: Float,
-        val marginToSecond: Float
+        val marginToSecond: Float,
+        val matchedTemplateId: String = "",
+        val matchedPoseLabel: String = "LEGACY"
     ) : FaceMatchResult
 
     data class Ambiguous(val topScore: Float, val secondScore: Float) : FaceMatchResult

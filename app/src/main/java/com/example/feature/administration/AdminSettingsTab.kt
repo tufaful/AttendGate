@@ -78,6 +78,11 @@ fun SettingsTab(
             viewModel.importTfliteModel(uri, uri.lastPathSegment ?: "face_embedding.tflite")
         }
     }
+    val antiSpoofModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.importAntiSpoofModel(uri, uri.lastPathSegment ?: "anti_spoof.tflite")
+        }
+    }
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.restoreBackup(uri)
     }
@@ -252,6 +257,16 @@ fun SettingsTab(
 
         item { PunchModePolicyCard(state, viewModel, canConfig, isBn) }
         item { BiometricPolicyCard(state, viewModel, canConfig, isBn) }
+        item {
+            AntiSpoofingSettingsCard(
+                state = state,
+                viewModel = viewModel,
+                canConfig = canConfig,
+                isBn = isBn,
+                onImportAntiSpoofModel = { antiSpoofModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                onRemoveAntiSpoofModel = viewModel::removeAntiSpoofModel
+            )
+        }
         item { VoiceFeedbackSettingsCard(state, viewModel, canConfig, isBn) }
         item { KioskSecurityCard(state, viewModel, canConfig, isBn, onStartLockTask, onStopLockTask) }
         item {

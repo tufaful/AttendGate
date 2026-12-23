@@ -132,3 +132,17 @@ enum class TerminalState {
     DUPLICATE_PUNCH,
     DEVICE_ERROR
 }
+
+enum class FaceTemplateSampleKind {
+    CENTROID,
+    POSE_SUBTEMPLATE,
+    ADAPTED
+}
+
+enum class FaceTemplatePoseLabel {
+    FRONT,
+    LEFT,
+    RIGHT,
+    FINAL,
+    LEGACY
+}

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.core.audio.VoiceCue
 import com.example.core.audio.VoiceFeedbackController
+import com.example.core.biometric.AntiSpoofEngine
 import com.example.core.biometric.EnrolledTemplate
 import com.example.core.biometric.FaceEmbeddingEngine
 import com.example.core.biometric.FaceLightingNormalizer
@@ -47,7 +48,8 @@ class TerminalViewModel(
     private val embeddingEngine: FaceEmbeddingEngine,
     private val timeProvider: TimeProvider,
     private val voiceFeedbackController: VoiceFeedbackController,
-    private val usbDeviceManager: UsbFingerprintDeviceManager
+    private val usbDeviceManager: UsbFingerprintDeviceManager,
+    private val antiSpoofEngine: AntiSpoofEngine? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -69,6 +71,8 @@ class TerminalViewModel(
 
     @Volatile
     private var bannerOwnerTrackingId: Int? = null
+    @Volatile
+    private var pendingBorderlineEmbedding: FloatArray? = null
     private var bannerAutoHideJob: Job? = null
 
     private val currentDateFlow = prefsStore.configFlow.map { cfg ->
@@ -133,6 +137,7 @@ class TerminalViewModel(
     private fun observeConfig() {
         viewModelScope.launch {
             prefsStore.configFlow.collect { cfg ->
+                val previousMode = _uiState.value.config.hardwareAccelerationMode
                 _uiState.update { state ->
                     val nextState = if (cfg.terminalStatus == TerminalStatus.REVOKED) {
                         TerminalState.DEVICE_ERROR
@@ -140,6 +145,13 @@ class TerminalViewModel(
                         state.terminalState
                     }
                     state.copy(config = cfg, terminalState = nextState)
+                }
+                if (previousMode != cfg.hardwareAccelerationMode) {
+                    launch(Dispatchers.IO) {
+                        val updatedInfo = embeddingEngine.setHardwareAccelerationMode(cfg.hardwareAccelerationMode)
+                        antiSpoofEngine?.setHardwareAccelerationMode(cfg.hardwareAccelerationMode)
+                        _uiState.update { it.copy(modelInfo = updatedInfo) }
+                    }
                 }
                 if (!cfg.standbyDashboardEnabled && !_uiState.value.isCameraActive) {
                     wakeCamera(StandbyWakeSource.TAP)
@@ -332,7 +344,8 @@ class TerminalViewModel(
         val cfg = _uiState.value.config
         return QualityThresholds(
             minWidthRatio = cfg.minFaceWidthRatio,
-            minMeanLuma = cfg.minBrightnessLuma
+            minMeanLuma = cfg.minBrightnessLuma,
+            checkOcclusion = cfg.occlusionDetectionEnabled
         )
     }
 
@@ -368,6 +381,7 @@ class TerminalViewModel(
         if (observation.faceCount == 0) {
             crop?.recycle()
             if (sessionTracker.onNoFace(elapsedNow)) {
+                pendingBorderlineEmbedding = null
                 voiceLoopController.stop(silenceAudio = true)
                 livenessDetector.reset()
                 _uiState.update { it.copy(detectedBox = null, qualityIssue = null, livenessProgress = 0f) }
@@ -403,6 +417,7 @@ class TerminalViewModel(
                 val isAnotherPerson = decision.isNewPersonInterrupt ||
                     (snapshot.activeBanner != null && observation.trackingId != null && observation.trackingId != bannerOwnerTrackingId)
                 if (isAnotherPerson) {
+                    pendingBorderlineEmbedding = null
                     voiceLoopController.stop(silenceAudio = true)
                     bannerAutoHideJob?.cancel()
                     bannerOwnerTrackingId = null
@@ -420,7 +435,11 @@ class TerminalViewModel(
         val cfg = snapshot.config
         _uiState.update { it.copy(terminalState = TerminalState.FACE_DETECTED, detectedBox = observation.normalizedBox) }
 
-        val thresholds = QualityThresholds(minWidthRatio = cfg.minFaceWidthRatio, minMeanLuma = cfg.minBrightnessLuma)
+        val thresholds = QualityThresholds(
+            minWidthRatio = cfg.minFaceWidthRatio,
+            minMeanLuma = cfg.minBrightnessLuma,
+            checkOcclusion = cfg.occlusionDetectionEnabled
+        )
         when (val quality = FaceQualityAnalyzer.evaluate(observation, thresholds)) {
             is FaceQualityResult.Rejected -> {
                 crop?.recycle()
@@ -490,18 +509,41 @@ class TerminalViewModel(
                         normMode = cfg.modelNormalizationMode,
                         cachedTemplates = cachedTemplates,
                         config = cfg,
-                        shouldReportNoMatch = { sessionTracker.shouldReportNoMatch(capturedTrackingId) }
+                        shouldReportNoMatch = { sessionTracker.shouldReportNoMatch(capturedTrackingId) },
+                        antiSpoofEngine = antiSpoofEngine,
+                        previousBorderlineEmbedding = pendingBorderlineEmbedding
                     )
                 ) {
                     is FaceRecognitionOutcome.Matched -> {
+                        pendingBorderlineEmbedding = null
                         _uiState.update { it.copy(terminalState = TerminalState.PUNCH_PROCESSING) }
                         val submission = repository.recordVerifiedFacePunch(outcome.employeeId, outcome.confidence, livenessOutcome)
                         handlePunchSubmission(submission, trackingId = capturedTrackingId)
+                        if (submission is PunchSubmissionResult.Recorded &&
+                            cfg.adaptiveTemplateUpdateEnabled &&
+                            outcome.matchedVector.isNotEmpty()
+                        ) {
+                            viewModelScope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    repository.maybeAdaptEmployeeTemplate(
+                                        employeeId = outcome.employeeId,
+                                        newEmbedding = outcome.matchedVector,
+                                        modelSha256 = outcome.modelSha256,
+                                        confidence = outcome.confidence,
+                                        marginToSecond = outcome.marginToSecond,
+                                        livenessPassed = livenessOutcome == LivenessResult.PASSED,
+                                        antiSpoofPassed = outcome.antiSpoofPassed
+                                    )
+                                }
+                            }
+                        }
                     }
                     is FaceRecognitionOutcome.RetryQuietly -> {
                         keepLivenessForRetry = outcome.keepLivenessForRetry
+                        pendingBorderlineEmbedding = outcome.pendingBorderlineEmbedding
                     }
                     is FaceRecognitionOutcome.Failed -> {
+                        pendingBorderlineEmbedding = null
                         sessionTracker.recordOutcome(capturedTrackingId, SessionOutcome.FAILURE, timeProvider.elapsedRealtimeMillis())
                         showFailureBanner(
                             state = outcome.state,
@@ -669,7 +711,8 @@ class TerminalViewModel(
                         embeddingEngine = container.faceEmbeddingEngine,
                         timeProvider = container.timeProvider,
                         voiceFeedbackController = container.voiceFeedbackController,
-                        usbDeviceManager = container.usbFingerprintDeviceManager
+                        usbDeviceManager = container.usbFingerprintDeviceManager,
+                        antiSpoofEngine = container.antiSpoofEngine
                     ) as T
             }
     }

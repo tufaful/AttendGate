@@ -284,6 +284,13 @@ fun EmployeesTab(
                                                 text = if (isEnrolled) strings.enrolled else strings.notEnrolled,
                                                 color = if (isEnrolled) MaterialTheme.colorScheme.primary else statusColors.warning
                                             )
+                                            if (isEnrolled) {
+                                                val tplCount = state.activeTemplateCountByEmployee[emp.id] ?: 1
+                                                StatusBadge(
+                                                    text = if (isBn) "${localizedNumber(tplCount, language)}টি টেমপ্লেট" else "${tplCount}T",
+                                                    color = if (tplCount > 1) statusColors.verified else statusColors.info
+                                                )
+                                            }
                                             if (hasFp) {
                                                 StatusBadge(strings.fingerprintLabel, statusColors.verified)
                                             }

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.GpuDelegate
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -19,6 +20,7 @@ interface FaceEmbeddingEngine {
     fun getModelInfo(): ModelInfo
     fun listAvailableModels(): List<BiometricModelOption>
     fun reloadModel(): ModelInfo
+    fun setHardwareAccelerationMode(mode: HardwareAccelerationMode): ModelInfo = getModelInfo()
     fun selectModel(modelKey: String): Result<ModelInfo>
     fun importModelFromUri(
         uri: Uri,
@@ -53,7 +55,10 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
     private val appContext = context.applicationContext
     private val catalog = FaceModelCatalog(appContext)
     private val lock = Any()
+    private val gpuRuntime = LiteRtGpuRuntime("attendgate-litert-face")
     private var interpreter: Interpreter? = null
+    private var gpuDelegate: GpuDelegate? = null
+    private var hardwareMode: HardwareAccelerationMode = HardwareAccelerationMode.AUTO_GPU_FALLBACK
     private var inputWidth: Int = 0
     private var inputHeight: Int = 0
     private var inputDataType: DataType = DataType.FLOAT32
@@ -95,7 +100,19 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         result
     }
 
-    override fun reloadModel(): ModelInfo = synchronized(lock) {
+    override fun reloadModel(): ModelInfo = gpuRuntime.execute {
+        synchronized(lock) { reloadModelLocked() }
+    }
+
+    override fun setHardwareAccelerationMode(mode: HardwareAccelerationMode): ModelInfo = gpuRuntime.execute {
+        synchronized(lock) {
+            if (hardwareMode == mode && currentInfo.isAvailable) return@synchronized currentInfo
+            hardwareMode = mode
+            reloadModelLocked()
+        }
+    }
+
+    private fun reloadModelLocked(): ModelInfo {
         closeInternal()
         val desiredKey = catalog.readPersistedActiveKey().ifBlank { BUNDLED_MODEL_KEY }
 
@@ -134,8 +151,9 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         return currentInfo
     }
 
-    override fun selectModel(modelKey: String): Result<ModelInfo> = synchronized(lock) {
-        runCatching {
+    override fun selectModel(modelKey: String): Result<ModelInfo> = gpuRuntime.execute {
+        synchronized(lock) {
+            runCatching {
             if (modelKey == BUNDLED_MODEL_KEY) {
                 closeInternal()
                 val loaded = loadBundledDefaultInternal()
@@ -173,6 +191,7 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
             activeModelKey = entry.key
             catalog.persistActiveKey(entry.key)
             loaded
+            }
         }
     }
 
@@ -180,12 +199,14 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         uri: Uri,
         displayName: String,
         activateImmediately: Boolean
-    ): Result<BiometricModelOption> = synchronized(lock) {
-        runCatching {
-            val resolvedName = catalog.resolveDisplayName(uri, displayName)
-            appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                importModelFromStream(stream, resolvedName, activateImmediately)
-            } ?: error("Unable to open selected model file.")
+    ): Result<BiometricModelOption> = gpuRuntime.execute {
+        synchronized(lock) {
+            runCatching {
+                val resolvedName = catalog.resolveDisplayName(uri, displayName)
+                appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    importModelFromStream(stream, resolvedName, activateImmediately)
+                } ?: error("Unable to open selected model file.")
+            }
         }
     }
 
@@ -193,16 +214,18 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         bytes: ByteArray,
         displayName: String,
         activateImmediately: Boolean
-    ): Result<BiometricModelOption> = synchronized(lock) {
-        runCatching {
-            require(bytes.size in FaceModelCatalog.MIN_MODEL_BYTES..FaceModelCatalog.MAX_MODEL_BYTES) {
-                "Model size invalid (${bytes.size} bytes). Expected 100 KB – 150 MB."
-            }
-            require(catalog.hasValidTfliteMagic(bytes)) {
-                "Selected file is not a valid TensorFlow Lite FlatBuffer (.tflite)."
-            }
-            ByteArrayInputStream(bytes).use { stream ->
-                importModelFromStream(stream, displayName, activateImmediately)
+    ): Result<BiometricModelOption> = gpuRuntime.execute {
+        synchronized(lock) {
+            runCatching {
+                require(bytes.size in FaceModelCatalog.MIN_MODEL_BYTES..FaceModelCatalog.MAX_MODEL_BYTES) {
+                    "Model size invalid (${bytes.size} bytes). Expected 100 KB – 150 MB."
+                }
+                require(catalog.hasValidTfliteMagic(bytes)) {
+                    "Selected file is not a valid TensorFlow Lite FlatBuffer (.tflite)."
+                }
+                ByteArrayInputStream(bytes).use { stream ->
+                    importModelFromStream(stream, displayName, activateImmediately)
+                }
             }
         }
     }
@@ -280,27 +303,29 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         }
     }
 
-    override fun removeCustomModel(modelKey: String): Result<ModelInfo> = synchronized(lock) {
-        runCatching {
-            require(modelKey != BUNDLED_MODEL_KEY) {
-                "Built-in default model cannot be removed."
-            }
-            val entries = catalog.loadCustomCatalog().toMutableList()
-            val index = entries.indexOfFirst { it.key == modelKey }
-            require(index >= 0) { "Custom model not found." }
-            val removed = entries.removeAt(index)
-            val wasActive = activeModelKey == removed.key
+    override fun removeCustomModel(modelKey: String): Result<ModelInfo> = gpuRuntime.execute {
+        synchronized(lock) {
+            runCatching {
+                require(modelKey != BUNDLED_MODEL_KEY) {
+                    "Built-in default model cannot be removed."
+                }
+                val entries = catalog.loadCustomCatalog().toMutableList()
+                val index = entries.indexOfFirst { it.key == modelKey }
+                require(index >= 0) { "Custom model not found." }
+                val removed = entries.removeAt(index)
+                val wasActive = activeModelKey == removed.key
 
-            if (wasActive) closeInternal()
-            catalog.customModelFile(removed.storedFileName).delete()
-            catalog.saveCustomCatalog(entries)
+                if (wasActive) closeInternal()
+                catalog.customModelFile(removed.storedFileName).delete()
+                catalog.saveCustomCatalog(entries)
 
-            if (wasActive) {
-                catalog.persistActiveKey(BUNDLED_MODEL_KEY)
-                activeModelKey = BUNDLED_MODEL_KEY
-                reloadModel()
-            } else {
-                currentInfo
+                if (wasActive) {
+                    catalog.persistActiveKey(BUNDLED_MODEL_KEY)
+                    activeModelKey = BUNDLED_MODEL_KEY
+                    reloadModelLocked()
+                } else {
+                    currentInfo
+                }
             }
         }
     }
@@ -316,11 +341,13 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         }
     }
 
-    override fun removeImportedModel(): ModelInfo = synchronized(lock) {
-        if (!currentInfo.isBuiltIn && currentInfo.modelKey.isNotBlank()) {
-            removeCustomModel(currentInfo.modelKey).getOrElse { currentInfo }
-        } else {
-            currentInfo
+    override fun removeImportedModel(): ModelInfo = gpuRuntime.execute {
+        synchronized(lock) {
+            if (!currentInfo.isBuiltIn && currentInfo.modelKey.isNotBlank()) {
+                removeCustomModel(currentInfo.modelKey).getOrElse { currentInfo }
+            } else {
+                currentInfo
+            }
         }
     }
 
@@ -379,19 +406,60 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         fileSizeBytes: Long
     ): ModelInfo {
         val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-        val options = Interpreter.Options().apply { setNumThreads(cpuThreads) }
-        val tflite = Interpreter(modelBuffer, options)
-        val inTensor = tflite.getInputTensor(0)
+        var createdDelegate: GpuDelegate? = null
+        var activeBackend = "CPU"
+        val tflite = if (hardwareMode == HardwareAccelerationMode.AUTO_GPU_FALLBACK) {
+            if (gpuRuntime.tryAcquireEglContext()) {
+                try {
+                    val delegate = GpuDelegate()
+                    createdDelegate = delegate
+                    val options = Interpreter.Options().apply {
+                        addDelegate(delegate)
+                        setNumThreads(cpuThreads)
+                    }
+                    val gpuInterpreter = Interpreter(modelBuffer, options)
+                    activeBackend = "GPU"
+                    gpuInterpreter
+                } catch (_: Throwable) {
+                    runCatching { createdDelegate?.close() }
+                    createdDelegate = null
+                    gpuRuntime.releaseEglContext()
+                    activeBackend = "CPU_FALLBACK"
+                    Interpreter(modelBuffer, Interpreter.Options().apply { setNumThreads(cpuThreads) })
+                }
+            } else {
+                activeBackend = "CPU_FALLBACK"
+                Interpreter(modelBuffer, Interpreter.Options().apply { setNumThreads(cpuThreads) })
+            }
+        } else {
+            Interpreter(modelBuffer, Interpreter.Options().apply { setNumThreads(cpuThreads) })
+        }
+        val inTensor = try {
+            tflite.getInputTensor(0)
+        } catch (t: Throwable) {
+            runCatching { tflite.close() }
+            runCatching { createdDelegate?.close() }
+            throw t
+        }
         val inShape = inTensor.shape()
-        require(inShape.size == 4 && inShape[0] == 1 && inShape[3] == 3) {
-            "Expected input shape [1, H, W, 3], found ${inShape.contentToString()}."
+        if (!(inShape.size == 4 && inShape[0] == 1 && inShape[3] == 3)) {
+            runCatching { tflite.close() }
+            runCatching { createdDelegate?.close() }
+            throw IllegalArgumentException(
+                "Expected input shape [1, H, W, 3], found ${inShape.contentToString()}."
+            )
         }
         val outTensor = tflite.getOutputTensor(0)
         val outShape = outTensor.shape()
         val dim = if (outShape.size == 2 && outShape[0] == 1) outShape[1] else -1
-        require(dim in 64..2048) {
-            "Expected output embedding shape [1, 64..2048], found ${outShape.contentToString()}."
+        if (dim !in 64..2048) {
+            runCatching { tflite.close() }
+            runCatching { createdDelegate?.close() }
+            throw IllegalArgumentException(
+                "Expected output embedding shape [1, 64..2048], found ${outShape.contentToString()}."
+            )
         }
+        gpuDelegate = createdDelegate
         interpreter = tflite
         inputHeight = inShape[1]
         inputWidth = inShape[2]
@@ -408,7 +476,8 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
             inputHeight = inputHeight,
             embeddingDim = outputDim,
             sha256 = sha256,
-            fileSizeBytes = fileSizeBytes
+            fileSizeBytes = fileSizeBytes,
+            activeBackend = activeBackend
         )
         return currentInfo
     }
@@ -416,10 +485,11 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
     override fun extractEmbedding(
         alignedFaceBitmap: Bitmap,
         normalizationMode: ModelNormalizationMode
-    ): EmbeddingResult = synchronized(lock) {
-        val tflite = interpreter ?: return EmbeddingResult.ModelUnavailable(
-            currentInfo.errorReason ?: "No face recognition model installed."
-        )
+    ): EmbeddingResult = gpuRuntime.execute {
+        synchronized(lock) {
+            val tflite = interpreter ?: return@synchronized EmbeddingResult.ModelUnavailable(
+                currentInfo.errorReason ?: "No face recognition model installed."
+            )
         runCatching {
             require(!alignedFaceBitmap.isRecycled) { "Face bitmap was recycled before inference." }
             val resized = if (alignedFaceBitmap.width == inputWidth && alignedFaceBitmap.height == inputHeight) {
@@ -460,6 +530,7 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
             )
         }.getOrElse { err ->
             EmbeddingResult.Failure(err.message ?: "Inference failed")
+        }
         }
     }
 
@@ -541,11 +612,16 @@ class TfliteFaceEmbeddingEngine(private val context: Context) : FaceEmbeddingEng
         return buffer
     }
 
-    override fun close() = synchronized(lock) { closeInternal() }
+    override fun close() = gpuRuntime.execute {
+        synchronized(lock) { closeInternal() }
+    }
 
     private fun closeInternal() {
         runCatching { interpreter?.close() }
         interpreter = null
+        runCatching { gpuDelegate?.close() }
+        gpuDelegate = null
+        gpuRuntime.releaseEglContext()
         reusableInputBuffer = null
         reusableInputCapacity = 0
         reusablePixels = IntArray(0)

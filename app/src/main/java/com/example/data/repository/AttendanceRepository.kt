@@ -14,6 +14,7 @@ import com.example.core.database.CorrectionStatus
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.EmploymentStatus
 import com.example.core.database.FaceEnrollmentEntity
+import com.example.core.database.FaceTemplatePoseLabel
 import com.example.core.database.LivenessResult
 import com.example.core.database.PunchEventEntity
 import com.example.core.database.PunchEventType
@@ -232,6 +233,37 @@ class AttendanceRepository(
         consentGranted: Boolean
     ): Result<FaceEnrollmentEntity> = biometricOps.enrollEmployeeFace(
         actor, employee, centroidEmbedding, modelId, modelSha256, sampleCount, consistencyScore, consentGranted
+    )
+
+    suspend fun enrollEmployeeFaceMultiTemplate(
+        actor: AdminUserEntity,
+        employee: EmployeeEntity,
+        centroidEmbedding: FloatArray,
+        poseSamples: List<Pair<FaceTemplatePoseLabel, FloatArray>>,
+        modelId: String,
+        modelSha256: String,
+        consistencyScore: Float,
+        consentGranted: Boolean
+    ): Result<FaceEnrollmentEntity> = biometricOps.enrollEmployeeFaceMultiTemplate(
+        actor, employee, centroidEmbedding, poseSamples, modelId, modelSha256, consistencyScore, consentGranted
+    )
+
+    suspend fun maybeAdaptEmployeeTemplate(
+        employeeId: String,
+        newEmbedding: FloatArray,
+        modelSha256: String,
+        confidence: Float,
+        marginToSecond: Float,
+        livenessPassed: Boolean,
+        antiSpoofPassed: Boolean
+    ): Boolean = biometricOps.maybeAdaptEmployeeTemplate(
+        employeeId = employeeId,
+        newEmbedding = newEmbedding,
+        modelSha256 = modelSha256,
+        confidence = confidence,
+        marginToSecond = marginToSecond,
+        livenessPassed = livenessPassed,
+        antiSpoofPassed = antiSpoofPassed
     )
 
     suspend fun revokeEmployeeFace(actor: AdminUserEntity, employee: EmployeeEntity, reason: String): Result<Unit> =

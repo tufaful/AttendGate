@@ -452,6 +452,7 @@ private fun resolveStateCopy(
             QualityIssue.LOW_LIGHT -> strings.errImproveLighting
             QualityIssue.OVEREXPOSED -> strings.errReduceLighting
             QualityIssue.BLURRY -> strings.errHoldStill
+            QualityIssue.OCCLUDED_FACE -> strings.errOccludedFace
             QualityIssue.NO_FACE -> strings.stateReadyHint
         }
         return strings.stateQualityCheck to hint

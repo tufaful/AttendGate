@@ -98,7 +98,8 @@ data class EmployeeEntity(
     tableName = "face_enrollments",
     indices = [
         Index(value = ["employeeId"]),
-        Index(value = ["status"])
+        Index(value = ["status"]),
+        Index(value = ["templateGroupId"])
     ],
     foreignKeys = [
         ForeignKey(
@@ -129,7 +130,10 @@ data class FaceEnrollmentEntity(
     val revocationReason: String? = null,
     val createdAtUtcMs: Long,
     val expiresAtUtcMs: Long? = null,
-    val syncStatus: String = SyncStatus.PENDING_SYNC.name
+    val syncStatus: String = SyncStatus.PENDING_SYNC.name,
+    val templateGroupId: String = "",
+    val sampleKind: String = FaceTemplateSampleKind.CENTROID.name,
+    val poseLabel: String = FaceTemplatePoseLabel.LEGACY.name
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -138,7 +142,10 @@ data class FaceEnrollmentEntity(
             employeeId == other.employeeId &&
             encryptedEmbedding.contentEquals(other.encryptedEmbedding) &&
             embeddingIv.contentEquals(other.embeddingIv) &&
-            status == other.status
+            status == other.status &&
+            templateGroupId == other.templateGroupId &&
+            sampleKind == other.sampleKind &&
+            poseLabel == other.poseLabel
     }
 
     override fun hashCode(): Int = id.hashCode()

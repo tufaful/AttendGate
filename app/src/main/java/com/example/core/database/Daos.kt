@@ -144,6 +144,9 @@ interface FaceEnrollmentDao {
     @Query("SELECT * FROM face_enrollments WHERE status = 'ACTIVE'")
     suspend fun getAllActive(): List<FaceEnrollmentEntity>
 
+    @Query("SELECT * FROM face_enrollments WHERE employeeId = :employeeId AND status = 'ACTIVE' ORDER BY createdAtUtcMs DESC")
+    suspend fun getActiveForEmployee(employeeId: String): List<FaceEnrollmentEntity>
+
     @Query("SELECT * FROM face_enrollments ORDER BY createdAtUtcMs ASC")
     suspend fun getAll(): List<FaceEnrollmentEntity>
 
@@ -155,6 +158,25 @@ interface FaceEnrollmentDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(enrollments: List<FaceEnrollmentEntity>)
+
+    @Query(
+        """
+        UPDATE face_enrollments
+        SET encryptedEmbedding = :encryptedEmbedding,
+            embeddingIv = :embeddingIv,
+            sampleKind = :sampleKind,
+            createdAtUtcMs = :updatedAtUtcMs,
+            syncStatus = 'PENDING_SYNC'
+        WHERE id = :id AND status = 'ACTIVE'
+        """
+    )
+    suspend fun updateAdaptedEmbedding(
+        id: String,
+        encryptedEmbedding: ByteArray,
+        embeddingIv: ByteArray,
+        sampleKind: String,
+        updatedAtUtcMs: Long
+    )
 
     @Query(
         """

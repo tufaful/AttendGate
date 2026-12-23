@@ -8,14 +8,14 @@
 [![Latest Release](https://img.shields.io/github/v/release/tufaful/AttendGate?style=for-the-badge&color=10B981&label=Release)](https://github.com/tufaful/AttendGate/releases)
 [![Android API 24+](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tufaful/AttendGate)
 [![Kotlin 2.4](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Offline First](https://img.shields.io/badge/Storage-100%25%20Offline%20Room-06B6D4?style=for-the-badge)](https://github.com/tufaful/AttendGate)
+[![Offline First](https://img.shields.io/badge/Storage-100%25%20Offline%20Room%20v2-06B6D4?style=for-the-badge)](https://github.com/tufaful/AttendGate)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-F59E0B?style=for-the-badge)](https://github.com/tufaful/AttendGate/blob/main/LICENSE)
 
-Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **on-device FaceNet 512 recognition**, **anti-spoofing liveness**, **USB OTG fingerprint & Admin Assist fallbacks**, **full-screen dark-glow punch confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
+Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **720p ML Kit + 5-point Umeyama alignment**, **on-device FaceNet 512 with GPU acceleration & CPU fallback**, **hybrid passive anti-spoofing (pluggable PAD `.tflite` + signal screening)**, **multi-pose template storage**, **USB OTG fingerprint & Admin Assist fallbacks**, **full-screen dark-glow confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
 
 *Zero cloud servers. Zero API keys. Zero recurring fees. Complete data ownership on-device.*
 
-[Download Signed APK](https://github.com/tufaful/AttendGate/releases) · [Report a Bug](https://github.com/tufaful/AttendGate/issues) · [Request a Feature](https://github.com/tufaful/AttendGate/issues)
+[Download Signed APK](https://github.com/tufaful/AttendGate/releases) · [Biometric Pipeline Docs](docs/BIOMETRIC_PIPELINE.md) · [Report a Bug](https://github.com/tufaful/AttendGate/issues) · [Request a Feature](https://github.com/tufaful/AttendGate/issues)
 
 </div>
 
@@ -25,9 +25,11 @@ Turn any Android phone or tablet into a wall-mounted biometric timeclock—with 
 
 | Pillar | What AttendGate Delivers |
 | :--- | :--- |
-| **On-Device Face AI** | Built-in `FaceNet 512` (`160×160 → 512-dim`) bundled permanently + multi-model `.tflite` library for importing and switching custom models. |
+| **Next-Gen On-Device Face AI** | 720p CameraX analysis, **5-point Umeyama similarity alignment** (with 2-point fallback), `96×96` core sharpness, occlusion detection (masks/dark glasses), built-in `FaceNet 512` (`160×160 → 512-dim`), and **LiteRT GPU delegate with automatic CPU fallback**. |
+| **Hybrid Anti-Spoofing (PAD)** | Built-in physical signal screening (screen moiré reversals, specular glare, straight bezel borders, flat texture reprints) **plus** optional pluggable `.tflite` PAD models (MiniFASNet / Silent-Face). |
+| **Multi-Template & Safe Adaptation** | Strict 4-step **pose-gated enrollment** (`FRONT`, `LEFT`, `RIGHT`, `FINAL`) with Review & Tap-to-Retake; stores `1 CENTROID + 4 POSE_SUBTEMPLATE` rows (Room v2) with backward compatibility for legacy single templates and **opt-in EMA auto-update (default OFF)**. |
 | **Multi-Modal Fallbacks** | USB OTG fingerprint reader, rate-limited employee credentials/security guards, and auditable Admin Assist corrections. |
-| **Kiosk-Grade Confirmation** | Full-screen dark-glow confirmation overlays for Success & Duplicate punches; unobstructed compact HUD card for Failures. |
+| **Kiosk-Grade Confirmation** | Full-screen dark-glow confirmation overlays for Success & Duplicate punches; unobstructed compact HUD card for Failures (including occlusion & anti-spoof alerts). |
 | **Smart Standby & Feedback** | Auto-sleep standby dashboard with motion/proximity wake, front ring-light fill boost, and bilingual **English & Bengali (বাংলা)** audio + haptics. |
 | **Enterprise Controls** | Overnight & day shifts, immutable punch ledger, corrections queue, 4-role RBAC, Keystore AES encryption, and Android Lock Task Kiosk Mode. |
 | **Payroll & Disaster Recovery** | 8 analytical reports, CSV/Excel/PDF, ZKTeco `1_attlog.dat`, ERP CSV feeds, and AES-GCM encrypted `.agmaster` full-terminal backups. |
@@ -40,7 +42,7 @@ Turn any Android phone or tablet into a wall-mounted biometric timeclock—with 
 Designed to be read effortlessly from across a busy office lobby or factory floor:
 - **Success Overlay (Full-Screen):** Edge-to-edge dark canvas with radial status glow (**Emerald** for Check-In / Break-In, **Amber** for Check-Out / Break-Out), glowing circular employee portrait, high-contrast `IN / OUT` pill, bold localized timestamp, verification method chip, Late/Early-Leave/OT/OUT-update/clock-drift notices, and a smooth auto-close countdown bar.
 - **Duplicate Overlay (Full-Screen):** Warm **Amber** dark-glow overlay showing the employee portrait, department, exact duplicate policy reason (already checked IN/OUT or minimum OUT gap remaining), and retry wait duration.
-- **Failure Feedback (Compact Bottom HUD):** Unknown face, liveness failure, inactive account, disabled/unmatched USB fingerprint, or model/device errors stay in a compact bottom card with clear dismiss hint so the live camera reticle remains completely unobstructed for immediate retry.
+- **Failure Feedback (Compact Bottom HUD):** Unknown face, liveness failure, **anti-spoofing alert (`ANTI_SPOOF_FAILED`)**, **occlusion warning (`OCCLUDED_FACE`)**, inactive account, disabled/unmatched USB fingerprint, or model/device errors stay in a compact bottom card with clear dismiss hint so the live camera reticle remains unobstructed for immediate retry.
 - **Adaptive & Zero-Flicker:** Automatically switches between a centered portrait layout on phones and a balanced 2-column kiosk layout on landscape tablets. Because the live camera stays mounted beneath the overlay, dismissals via auto-hide timer (`1–6s`), tap anywhere, or the next employee stepping into view happen instantaneously with zero camera rebind delay.
 
 ### Smart Standby, Low-Light Fill Boost & Bilingual Feedback
@@ -52,26 +54,38 @@ Designed to be read effortlessly from across a busy office lobby or factory floo
 
 ---
 
-## Biometric Pipeline & Multi-Model TFLite Library
+## Biometric Pipeline, Anti-Spoofing & Multi-Template Engine
 
-AttendGate separates **face detection** (Google ML Kit) from **identity recognition** (TensorFlow Lite embeddings) inside a multi-stage verification pipeline:
+AttendGate separates **face detection** (Google ML Kit at `1280×720`) from **presentation attack detection** (hybrid anti-spoofing) and **identity recognition** (LiteRT embeddings with GPU acceleration and safe CPU fallback). See **[docs/BIOMETRIC_PIPELINE.md](docs/BIOMETRIC_PIPELINE.md)** for full technical specifications and model contracts.
 
 ```text
-Live CameraX Frame
+Live CameraX Frame (1280×720, STRATEGY_KEEP_ONLY_LATEST)
    │
-   ├─▶ ML Kit Face Detection + Eye-Landmark Canonical Crop Alignment
+   ├─▶ ML Kit Face Detection (5 Landmarks: 2 eyes, nose base, 2 mouth corners)
+   ├─▶ 5-Point Umeyama Similarity Alignment (auto-fallback to 2-point eye leveling)
    ├─▶ Adaptive Lighting Normalization (low-light & glare compensation)
-   ├─▶ Image Quality Gate (distance, centering, head pose, sharpness, luma)
-   ├─▶ Anti-Spoofing Liveness Check (natural blink & micro-motion)
-   ├─▶ TensorFlow Lite Embedding Inference (L2-normalized cosine similarity)
-   └─▶ Ambiguity Margin Filter + Attendance State Machine ──▶ Room Ledger
+   ├─▶ Quality Gate: geometry, 96×96 core Laplacian sharpness & occlusion check
+   ├─▶ Active Liveness Check (natural blink or fast micro-parallax motion)
+   ├─▶ Hybrid Passive Anti-Spoofing (optional PAD .tflite 75% + signal check 25%)
+   ├─▶ LiteRT Embedding Inference (GPU Delegate w/ auto CPU fallback)
+   ├─▶ Fast Pre-Normalized Dot-Product + Best-of-N Per-Employee Matching
+   ├─▶ Borderline Double-Frame Averaging (±0.04 band around matchThreshold)
+   └─▶ Ambiguity Margin Filter + Attendance State Machine ──▶ Room v2 Ledger
 ```
 
-### Managing Recognition Models (`Admin → Settings → Face Recognition Model`)
-1. **Permanent Default (`FaceNet 512`):** Bundled inside `assets/models/facenet_512.tflite` and marked **BUILT-IN**. It can never be deleted, ensuring face recognition works out of the box.
-2. **Import Custom `.tflite` Models:** Add models (`100 KB – 150 MB`, input `[1, H, W, 3]`, output `[1, 64..2048]`) such as MobileFaceNet, ArcFace, or custom FaceNet weights. AttendGate validates `TFL3` headers, probes tensor shapes, computes SHA-256 fingerprints, and blocks duplicate imports.
-3. **Safe Activation & Fallback:** Newly imported models stay inactive until you manually switch to them. If enrolled faces belong to a different model signature, AttendGate warns you with the exact count of affected employees before switching. Deleting an active custom model automatically reverts to **FaceNet 512**.
-4. **Pixel Normalization:** Configure `[-1, 1]`, `[0, 1]`, or `FaceNet Whitening` under **Biometric & Liveness Policy**.
+### Guided 4-Step Pose-Gated Enrollment & Review
+- **No Auto-Skipping or Auto-Completion:** Enrollment advances strictly when the employee holds the required head angle (`FRONT` → `SLIGHT_LEFT` → `SLIGHT_RIGHT` → `FINAL`), with eyes open and framing/light ready.
+- **Instant Thumbnail Review & Tap-to-Retake:** After all 4 samples are captured, the flow pauses in **Review State** displaying pairwise consistency and 4 live thumbnails. Admins can tap any individual thumbnail to retake just that angle, tap **Retake All**, or tap **Confirm & Save**.
+- **Crash-Safe Camera Lifecycle:** Uses deferred analyzer release, guarded `ImageAnalysis` teardown, and GC-safe thumbnail handling so navigating back after saving never triggers native crashes.
+- **Multi-Template Storage (Room v2):** New and re-enrolled employees save **1 `CENTROID` + 4 `POSE_SUBTEMPLATE` rows** sharing a `templateGroupId` (shown as a `5T` badge in the Employee list). Pre-upgrade single templates remain active and untouched as `CENTROID` / `LEGACY` (`1T` badge) until re-enrolled.
+- **Best-of-N Identity Grouping:** Matching tracks the top score per distinct `employeeId` before checking the top-2 ambiguity margin, so an employee's own sub-templates never compete against each other.
+
+### Hardware Acceleration, Anti-Spoofing & Adaptation Controls (`Admin → Settings`)
+- **Hardware Acceleration (`Biometric & Liveness Policy`):** Switch between **Auto GPU/CPU** (default — uses `litert-gpu:1.4.0` and automatically falls back to CPU if unsupported) and **CPU Only**, with a live active backend badge (`GPU`, `CPU`, or `CPU Fallback`).
+- **Face Recognition Model Library:** Permanent built-in **`FaceNet 512`** (`assets/models/facenet_512.tflite`, never deletable) plus import/switch support for custom `.tflite` models (`100 KB – 150 MB`, input `[1, H, W, 3]`, output `[1, 64..2048]`) with SHA-256 verification and conflict warnings before switching. Supports `[-1, 1]`, `[0, 1]`, and `FaceNet Whitening` pixel normalization.
+- **Anti-Spoofing (Passive Liveness):** Enable/disable screening, tune sensitivity (`0.25–0.90`, default `0.55`), and optionally import/remove a custom `.tflite` PAD model (MiniFASNet / Silent-Face, input `[1, H, W, 3]`, output `[1, 1..3]`, `50 KB – 50 MB`) for hybrid **75% neural + 25% signal** screening. Without a custom PAD model, built-in physical screening runs automatically with zero bundled fake weights.
+- **Occlusion & Borderline Verification:** Dedicated toggles for **Occlusion Detection** (mask / dark sunglasses) and **Borderline Double-Frame Confirmation** (`±0.04` band around `matchThreshold`).
+- **Adaptive Template Auto-Update (Default OFF):** Opt-in Exponential Moving Average (**10% new / 90% existing**) update to the centroid template only when liveness **and** anti-spoofing pass with **≥85% confidence**, **≥14% margin to second employee**, and a **≥24-hour cooldown**—always audit-logged as `FACE_TEMPLATE_ADAPTED`. Pose sub-templates remain untouched.
 
 ---
 
@@ -85,7 +99,7 @@ Live CameraX Frame
 ### Role-Based Access Control (RBAC) & On-Device Security
 | Role | Permissions |
 | :--- | :--- |
-| `SUPER_ADMIN` | Full system configuration, TFLite model library, admin accounts, encrypted backup/restore, shifts, employees, reports, and audit logs. |
+| `SUPER_ADMIN` | Full system configuration, TFLite & PAD model libraries, admin accounts, encrypted backup/restore, shifts, employees, reports, and audit logs. |
 | `HR_ADMIN` | Employee & biometric enrollment/revocation, shifts, correction approvals, fallback approvals, reports, and audit logs. |
 | `SUPERVISOR` | Fallback punch approvals, correction requests, and report exports. |
 | `AUDITOR` | Read-only analytical reports, exports, and audit log inspection. |
@@ -97,7 +111,7 @@ Live CameraX Frame
 - **Formatted & Machine-Readable Exports:**
   - **CSV** (UTF-8 BOM for Bengali Excel support + spreadsheet formula-injection sanitization), **Excel (`.xls`)**, and **PDF**.
   - **ZKTeco `1_attlog.dat`**, **ERP Raw CSV**, and **ERP Daily CSV** via Android Storage Access Framework or system share.
-- **Encrypted Master Backup (`.agmaster`):** Password-protected (8+ chars, AES-GCM) full-terminal archive containing all Room tables, employee photos, terminal settings, and active custom `.tflite` model—supporting both **Merge** and **Replace All** restore modes, alongside lightweight SHA-256 verified JSON snapshots.
+- **Encrypted Master Backup (`.agmaster`):** Password-protected (8+ chars, AES-GCM) full-terminal archive containing all Room tables (including multi-template pose rows), employee photos, terminal settings, and active custom `.tflite` model—supporting both **Merge** and **Replace All** restore modes, alongside lightweight SHA-256 verified JSON snapshots.
 
 ---
 
@@ -118,20 +132,20 @@ Live CameraX Frame
                 ▼                                     ▼
 ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
 │    Biometric & Security Core      │   │   Offline Data, Reports & Audio   │
-│  • ML Kit Face & Barcode          │   │  • AttendanceRepository           │
-│  • TfliteFaceEmbeddingEngine      │   │  • Room SQLite (DAOs & Entities)  │
-│  • Alignment / Lighting / Quality │   │  • DataStore (TerminalConfig)     │
-│  • Liveness & Cosine Matcher      │   │  • ReportExportManager (CSV/XLS/  │
-│  • UsbFingerprintDeviceManager    │   │    PDF / ZKTeco .dat / ERP CSV)   │
-│  • Keystore AES & Rotating QR     │   │  • MasterBackupManager (.agmaster)│
+│  • CameraX 720p + ML Kit 5-pt     │   │  • AttendanceRepository           │
+│  • Umeyama Alignment / Lighting   │   │  • Room v2 SQLite (MIGRATION_1_2) │
+│  • 96×96 Sharpness & Occlusion    │   │  • DataStore (TerminalConfig)     │
+│  • Hybrid PAD (AntiSpoofEngine)   │   │  • ReportExportManager (CSV/XLS/  │
+│  • LiteRT GPU/CPU + Best-of-N     │   │    PDF / ZKTeco .dat / ERP CSV)   │
+│  • USB FP • Keystore AES • QR     │   │  • MasterBackupManager (.agmaster)│
 └───────────────────────────────────┘   └───────────────────────────────────┘
 ```
 
-- **Core Stack:** Kotlin `2.4` · AGP `9.1` · `compileSdk 36` · `targetSdk 36` · `minSdk 24` · Java 11 desugaring
-- **UI & Media:** Jetpack Compose (Material 3) · Navigation Compose · Coil `2.7`
-- **Vision & ML:** CameraX `1.5` · ML Kit Face Detection `16.1` · ML Kit Barcode `17.3` · ZXing `3.5` · LiteRT `1.4.0` (16 KB page-size aligned)
-- **Data & Async:** Room `2.7` (KSP + exported schemas) · Jetpack DataStore `1.1` · Moshi `1.15` · Kotlin Coroutines & Flow
-- **Hardening & Testing:** R8 release minification · JUnit 4 · `kotlinx-coroutines-test` · Robolectric `4.16`
+- **Core Stack:** Kotlin `2.4.21` · AGP `9.1.1` · `compileSdk 36` · `targetSdk 36` · `minSdk 24` · Java 11 desugaring
+- **UI & Media:** Jetpack Compose (Material 3) · Navigation Compose `2.8.9` · Coil `2.7.0`
+- **Vision & ML:** CameraX `1.5.0` (`1280×720` analysis) · ML Kit Face Detection `16.1.7` · ML Kit Barcode `17.3.0` · ZXing `3.5.3` · LiteRT `1.4.0` + **LiteRT GPU `1.4.0`** (16 KB page-size aligned)
+- **Data & Async:** Room `2.7.0` (**schema v2** with non-destructive `MIGRATION_1_2` + KSP exported schemas) · Jetpack DataStore `1.1.7` · Moshi `1.15.2` · Kotlin Coroutines & Flow `1.10.2`
+- **Hardening & Testing:** R8 release minification · JUnit `4.13.2` · `kotlinx-coroutines-test` `1.10.2` · Robolectric `4.16.1` (offline SDK dependency sync)
 
 ```text
 app/src/main/
@@ -140,21 +154,24 @@ app/src/main/
 └── java/com/example/
     ├── core/
     │   ├── audio/                  # Bilingual TTS, acoustic beep tones & failure/duplicate haptics
-    │   ├── biometric/              # TFLite library, alignment, lighting, quality, liveness, matcher, USB FP
-    │   ├── camera/                 # CameraX preview, live analyzer & ScreenFillLightOverlay ring light
+    │   ├── biometric/              # LiteRT GPU/CPU library, 5-pt Umeyama alignment, lighting, 96×96 quality,
+    │   │                           # occlusion, hybrid AntiSpoofEngine & analyzer, liveness, matcher, USB FP
+    │   ├── camera/                 # 720p CameraX preview, safe teardown analyzer & ScreenFillLightOverlay
     │   ├── common/                 # TimeProvider & wall-clock drift guard
-    │   ├── database/               # Room database, entities, DAOs & enums
+    │   ├── database/               # Room v2 database, MIGRATION_1_2, entities, DAOs & pose/sample enums
     │   ├── designsystem/           # Dark industrial M3 color tokens, theme & typography
     │   ├── localization/           # English & Bengali strings, digits & date/time formatters
     │   ├── security/               # Keystore AES crypto, PIN limiter, rotating QR & health checks
-    │   └── settings/               # DataStore TerminalPreferencesStore
-    ├── data/repository/            # Offline transactional AttendanceRepository
+    │   └── settings/               # DataStore TerminalPreferencesStore & TerminalConfig
+    ├── data/repository/            # AttendanceRepository, multi-template ops & gated EMA adaptation
     ├── domain/usecase/attendance/  # AttendanceStateMachine & DailyAttendanceSummary
     └── feature/
-        ├── terminal/               # TerminalScreen, full-screen dark-glow overlays, session & standby wake
-        ├── enrollment/             # Guided multi-sample face enrollment
-        ├── administration/         # Admin console, RBAC auth, model selector, staff/shift/settings tabs
+        ├── terminal/               # TerminalScreen, TerminalFaceProcessor (PAD + double-frame), overlays & wake
+        ├── enrollment/             # 4-step pose-gated enrollment, thumbnail review & tap-to-retake
+        ├── administration/         # Admin console, RBAC auth, model & anti-spoof cards, staff/shift/settings
         └── reports/                # Analytical reports, ERP/ZKTeco exporters & .agmaster backup engine
+docs/
+└── BIOMETRIC_PIPELINE.md           # Technical reference for PAD models, alignment, Room v2 & EMA rules
 ```
 
 ---
@@ -167,7 +184,7 @@ app/src/main/
    ```bash
    sha256sum -c AttendGate-vX.Y.Z-release.apk.sha256
    ```
-3. Install on any Android `7.0+` (`API 24+`) device. All future releases are signed with the same upload certificate for seamless in-place updates without losing local attendance data.
+3. Install on any Android `7.0+` (`API 24+`) device. All future releases are signed with the same upload certificate for seamless in-place updates without losing local attendance data. Existing Room v1 databases migrate automatically and non-destructively to v2.
 
 ### Option 2: Build & Test Locally
 **Prerequisites:** Android Studio supporting AGP 9.x and JDK 21 (or JDK 11+). No external API keys or backend services are required.
@@ -183,17 +200,20 @@ cd AttendGate
 # Run release-vital lint checks
 ./gradlew :app:lintVitalRelease
 
-# Run all JVM unit & Robolectric tests (no emulator required)
+# Run all JVM unit & Robolectric tests (offline SDK synced automatically)
 ./gradlew :app:testDebugUnitTest
 ```
 
 ### Automated GitHub Actions CI & Signed Releases
-The workflow in `.github/workflows/android-release.yml` handles continuous verification and one-click releases:
-- **Every Push / PR to `main`:** Runs `:app:testDebugUnitTest`, `:app:lintVitalRelease`, builds `:app:assembleDebug`, verifies the debug signature via `apksigner` (`minSdk 24`), and uploads test reports and debug APK artifacts.
-- **Production Release Tags (`vMAJOR.MINOR.PATCH`):** Publishing a GitHub Release with a semantic tag (e.g., `v1.0.2`) automatically resolves `versionName`/`versionCode`, decodes the production signing keystore from repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, alias `upload`), builds `:app:assembleRelease`, verifies the non-debug production signature via `apksigner`, generates a SHA-256 digest, and attaches `AttendGate-vX.Y.Z-release.apk` and `.sha256` to the GitHub Release.
+The workflow in `.github/workflows/android-release.yml` handles continuous verification and automated releases:
+- **Every Push / PR to `main`:** Verifies app identity (`com.tufaful.attendgate`, `namespace = "com.example"`, `minSdk = 24`) and bundled `facenet_512.tflite`, runs `:app:testDebugUnitTest` (with automatic offline Robolectric SDK sync via `syncRobolectricDeps`), runs `:app:lintVitalRelease`, builds `:app:assembleDebug`, verifies the debug signature via `apksigner` (`minSdk 24`), and uploads test reports and debug APK artifacts.
+- **Production Release Tags (`vMAJOR.MINOR.PATCH` or `VMAJOR.MINOR.PATCH`):** Publishing a semantic tag (e.g., `v1.1.0`) resolves `versionName`/`versionCode`, decodes the production signing keystore from repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, alias `upload`), builds `:app:assembleRelease`, verifies the non-debug production signature via `apksigner`, generates a SHA-256 digest, and attaches `AttendGate-vX.Y.Z-release.apk` and `.sha256` to the GitHub Release.
 
 ### Test Coverage Highlights
-`./gradlew :app:testDebugUnitTest` executes **9 test suites (59 passing tests)** covering `AttendanceStateMachineTest`, `BiometricAndSecurityTest` (including persistent PIN lockout and bounded streaming guards), `ContinuousFaceSessionTrackerTest`, `StandbyMotionWakeTest`, `MasterBackupTest`, `PunchModeAndErpExportTest`, `VoiceFeedbackTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`.
+`./gradlew :app:testDebugUnitTest` executes **11 test suites (73 passing tests)** covering:
+- **`BiometricUpgradesTest` (8):** 5-point Umeyama alignment (recovery, mirrored eyes, degenerate fallback), `96×96` core sharpness, occlusion detection (dark glasses & blue mask), physical anti-spoofing (moiré, glare, flat reprints vs. natural texture), pre-normalized multi-template best-of-N matching, embedding averaging, EMA blending, default-OFF adaptive config, and emulator/software GPU runtime filtering.
+- **`BiometricUpgradesRobolectricTest` (4):** Room `MIGRATION_1_2` legacy preservation, multi-template enrollment (`1 CENTROID + 4 POSE_SUBTEMPLATE`), all adaptive EMA safety gates & 24h cooldown, borderline double-frame confirmation, and anti-spoofing short-circuiting.
+- **Core Suites (61):** `AttendanceStateMachineTest` (7), `BiometricAndSecurityTest` (17), `ContinuousFaceSessionTrackerTest` (7), `ExampleRobolectricTest` (6), `ExampleUnitTest` (1), `MasterBackupTest` (3), `PunchModeAndErpExportTest` (9), `StandbyMotionWakeTest` (7), and `VoiceFeedbackTest` (4).
 
 ---
 

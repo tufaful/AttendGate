@@ -1,13 +1,26 @@
 package com.example.core.biometric
 
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Cosine-similarity matcher for L2-normalized biometric face embeddings.
- * Enforces both minimum similarity threshold and top-2 ambiguity margin to minimize false accepts.
+ * High-speed cosine-similarity matcher for L2-normalized biometric face embeddings.
+ * - Uses fast direct dot products when embeddings are already unit-normalized (with safe fallback).
+ * - Groups multi-pose templates per employee (best-of-N) before top-2 ambiguity checking so an
+ *   employee's own sub-templates can never trigger a false Ambiguous rejection.
  */
 object FaceMatcher {
+    fun isUnitNormalized(vec: FloatArray): Boolean {
+        if (vec.isEmpty()) return false
+        var normSq = 0.0
+        for (v in vec) {
+            val d = v.toDouble()
+            normSq += d * d
+        }
+        return abs(normSq - 1.0) <= 0.02
+    }
+
     fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size || a.isEmpty()) return -1f
         var dot = 0.0
@@ -20,9 +33,24 @@ object FaceMatcher {
             normA += va * va
             normB += vb * vb
         }
+        // Fast path for pre-normalized unit embeddings skips two sqrt calls and division.
+        if (abs(normA - 1.0) <= 0.005 && abs(normB - 1.0) <= 0.005) {
+            return dot.toFloat().coerceIn(-1f, 1f)
+        }
         val denom = sqrt(normA) * sqrt(normB)
         if (denom <= 1e-12) return -1f
-        return (dot / denom).toFloat()
+        return (dot / denom).toFloat().coerceIn(-1f, 1f)
+    }
+
+    /**
+     * Fast direct dot product assuming both vectors are verified L2-normalized.
+     */
+    fun dotProductUnit(a: FloatArray, b: FloatArray): Float {
+        var dot = 0.0
+        for (i in a.indices) {
+            dot += a[i].toDouble() * b[i].toDouble()
+        }
+        return dot.toFloat().coerceIn(-1f, 1f)
     }
 
     fun match(
@@ -40,16 +68,32 @@ object FaceMatcher {
         }
         if (compatible.isEmpty()) return FaceMatchResult.ModelMismatch
 
+        val probeIsUnit = isUnitNormalized(probe)
+
+        // Track best score per distinct employeeId so multiple pose templates of the same person
+        // reinforce identity rather than competing against each other as an ambiguity conflict.
+        val bestByEmployee = HashMap<String, Pair<EnrolledTemplate, Float>>()
+        for (candidate in compatible) {
+            val score = if (probeIsUnit && isUnitNormalized(candidate.embedding)) {
+                dotProductUnit(probe, candidate.embedding)
+            } else {
+                cosineSimilarity(probe, candidate.embedding)
+            }
+            val current = bestByEmployee[candidate.employeeId]
+            if (current == null || score > current.second) {
+                bestByEmployee[candidate.employeeId] = candidate to score
+            }
+        }
+
         var bestTemplate: EnrolledTemplate? = null
         var bestScore = -1f
         var secondBestScore = -1f
 
-        for (candidate in compatible) {
-            val score = cosineSimilarity(probe, candidate.embedding)
+        for ((template, score) in bestByEmployee.values) {
             if (score > bestScore) {
                 secondBestScore = bestScore
                 bestScore = score
-                bestTemplate = candidate
+                bestTemplate = template
             } else if (score > secondBestScore) {
                 secondBestScore = score
             }
@@ -59,15 +103,18 @@ object FaceMatcher {
         if (bestScore < threshold) {
             return FaceMatchResult.NoMatch(bestScore)
         }
-        val margin = if (compatible.size > 1) bestScore - secondBestScore else 1f
-        if (compatible.size > 1 && margin < ambiguityMargin) {
+        val distinctEmployeeCount = bestByEmployee.size
+        val margin = if (distinctEmployeeCount > 1) bestScore - secondBestScore else 1f
+        if (distinctEmployeeCount > 1 && margin < ambiguityMargin) {
             return FaceMatchResult.Ambiguous(topScore = bestScore, secondScore = secondBestScore)
         }
         return FaceMatchResult.Matched(
             employeeId = winner.employeeId,
             employeeCode = winner.employeeCode,
             confidence = bestScore,
-            marginToSecond = margin
+            marginToSecond = margin,
+            matchedTemplateId = winner.enrollmentId,
+            matchedPoseLabel = winner.poseLabel
         )
     }
 
@@ -108,6 +155,35 @@ object FaceMatcher {
         } else {
             null
         }
+    }
+
+    /**
+     * Averages two aligned probe embeddings for borderline double-frame confirmation and
+     * returns an L2-normalized combined vector.
+     */
+    fun averageAndNormalizeEmbeddings(first: FloatArray, second: FloatArray): FloatArray {
+        if (first.size != second.size || first.isEmpty()) return second.copyOf()
+        val avg = FloatArray(first.size) { i -> (first[i] + second[i]) * 0.5f }
+        return TfliteFaceEmbeddingEngine.l2Normalize(avg)
+    }
+
+    /**
+     * Exponential Moving Average (EMA) blend for opt-in adaptive template drift updates.
+     * Defaults to 90% existing template + 10% verified new sample, re-normalized to unit length.
+     */
+    fun emaBlendAndNormalize(
+        existingVector: FloatArray,
+        newVector: FloatArray,
+        alpha: Float = 0.10f
+    ): FloatArray {
+        if (existingVector.size != newVector.size || existingVector.isEmpty()) {
+            return existingVector.copyOf()
+        }
+        val w = alpha.coerceIn(0.02f, 0.25f)
+        val blended = FloatArray(existingVector.size) { i ->
+            existingVector[i] * (1f - w) + newVector[i] * w
+        }
+        return TfliteFaceEmbeddingEngine.l2Normalize(blended)
     }
 
     /**

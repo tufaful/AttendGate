@@ -88,6 +88,7 @@ internal fun FloatingFailureBanner(
         "NO_ENROLLMENTS" -> strings.stateNoEnrollments
         "INFERENCE_ERROR", "NOT_FOUND" -> strings.stateSystemError
         "LIVENESS_FAILED" -> strings.stateLivenessFailed
+        "ANTI_SPOOF_FAILED" -> strings.stateAntiSpoofFailed
         else -> when (banner.state) {
             TerminalState.LIVENESS_FAILED -> strings.stateLivenessFailed
             TerminalState.DEVICE_ERROR -> strings.stateDeviceError
@@ -96,6 +97,7 @@ internal fun FloatingFailureBanner(
     }
     val message = when (banner.code) {
         "LIVENESS_FAILED" -> strings.errLivenessFailed
+        "ANTI_SPOOF_FAILED" -> strings.errAntiSpoofFailed
         "MODEL_UNAVAILABLE" -> strings.errModelUnavailable
         "NO_ENROLLMENTS" -> strings.errEnrollmentUnavailable
         "UNKNOWN_FACE" -> strings.errUnknownFace

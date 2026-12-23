@@ -144,6 +144,7 @@ dependencies {
   implementation(libs.mlkit.barcode.scanning)
   implementation(libs.zxing.core)
   implementation(libs.litert)
+  implementation(libs.litert.gpu)
   // Cloud/backend dependencies disabled — terminal operates 100% offline with local Room storage.
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)
