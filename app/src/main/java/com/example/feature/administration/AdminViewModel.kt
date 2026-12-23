@@ -10,6 +10,7 @@ import com.example.core.audio.VoiceFeedbackController
 import com.example.core.biometric.AntiSpoofEngine
 import com.example.core.biometric.AntiSpoofModelInfo
 import com.example.core.biometric.FaceEmbeddingEngine
+import com.example.core.biometric.PadInputFormat
 import com.example.core.biometric.UsbFingerprintDeviceManager
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.common.SystemTimeProvider
@@ -70,7 +71,8 @@ class AdminViewModel(
         AdminUiState(
             modelInfo = embeddingEngine.getModelInfo(),
             availableModels = embeddingEngine.listAvailableModels(),
-            antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo()
+            antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo(),
+            availableAntiSpoofModels = antiSpoofEngine?.listAvailableModels().orEmpty()
         )
     )
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
@@ -190,7 +192,8 @@ class AdminViewModel(
                 deviceHealth = snap,
                 modelInfo = embeddingEngine.getModelInfo(),
                 availableModels = embeddingEngine.listAvailableModels(),
-                antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo()
+                antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo(),
+                availableAntiSpoofModels = antiSpoofEngine?.listAvailableModels().orEmpty()
             )
         }
     }
@@ -509,21 +512,37 @@ class AdminViewModel(
             _uiState.update { it.copy(antiSpoofActionBusy = true) }
             val result = withContext(Dispatchers.IO) { engine.importModelFromUri(uri, displayName) }
             result.onSuccess { info ->
-                _uiState.update { it.copy(antiSpoofActionBusy = false, antiSpoofModelInfo = info) }
+                val list = withContext(Dispatchers.IO) { engine.listAvailableModels() }
+                _uiState.update {
+                    it.copy(
+                        antiSpoofActionBusy = false,
+                        antiSpoofModelInfo = info,
+                        availableAntiSpoofModels = list
+                    )
+                }
                 repository.logAudit(
                     "ADMIN", actor.id, actor.fullName,
                     "ANTI_SPOOF_MODEL_IMPORTED", "TERMINAL", _uiState.value.config.terminalId,
-                    "Imported PAD model '${info.modelName}' (${info.inputWidth}x${info.inputHeight}, backend=${info.activeBackend})"
+                    "Added custom PAD model '$displayName' to library (total=${list.size})"
                 )
-                toast(if (isBn) "অ্যান্টি-স্পুফিং মডেল '${info.modelName}' যুক্ত হয়েছে।" else "Imported anti-spoof model '${info.modelName}'.")
+                toast(
+                    if (isBn) "কাস্টম অ্যান্টি-স্পুফিং মডেল তালিকায় যুক্ত হয়েছে। সক্রিয় করতে নির্বাচন করুন।"
+                    else "Added custom PAD model to library. Select it above to activate."
+                )
             }.onFailure { err ->
-                _uiState.update { it.copy(antiSpoofActionBusy = false, antiSpoofModelInfo = engine.getModelInfo()) }
+                _uiState.update {
+                    it.copy(
+                        antiSpoofActionBusy = false,
+                        antiSpoofModelInfo = engine.getModelInfo(),
+                        availableAntiSpoofModels = engine.listAvailableModels()
+                    )
+                }
                 toast(err.message ?: if (isBn) "অ্যান্টি-স্পুফিং মডেল লোড করা যায়নি।" else "Failed to import anti-spoof model.")
             }
         }
     }
 
-    fun removeAntiSpoofModel() {
+    fun selectAntiSpoofModel(modelKey: String) {
         val actor = _uiState.value.currentAdmin ?: return
         recordAdminInteraction()
         if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
@@ -533,14 +552,103 @@ class AdminViewModel(
         val engine = antiSpoofEngine ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(antiSpoofActionBusy = true) }
-            val info = withContext(Dispatchers.IO) { engine.removeCustomModel() }
-            _uiState.update { it.copy(antiSpoofActionBusy = false, antiSpoofModelInfo = info) }
+            val result = withContext(Dispatchers.IO) { engine.selectModel(modelKey) }
+            result.onSuccess { info ->
+                val list = withContext(Dispatchers.IO) { engine.listAvailableModels() }
+                _uiState.update {
+                    it.copy(
+                        antiSpoofActionBusy = false,
+                        antiSpoofModelInfo = info,
+                        availableAntiSpoofModels = list
+                    )
+                }
+                repository.logAudit(
+                    "ADMIN", actor.id, actor.fullName,
+                    "ANTI_SPOOF_MODEL_SELECTED", "TERMINAL", _uiState.value.config.terminalId,
+                    "Activated PAD model '${info.modelName}' (${info.inputWidth}x${info.inputHeight}, nchw=${info.isNchw}, format=${info.inputFormat.name}, backend=${info.activeBackend})"
+                )
+                toast(
+                    if (isBn) "সক্রিয় PAD মডেল: ${info.modelName}"
+                    else "Activated PAD model: ${info.modelName}"
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        antiSpoofActionBusy = false,
+                        antiSpoofModelInfo = engine.getModelInfo(),
+                        availableAntiSpoofModels = engine.listAvailableModels()
+                    )
+                }
+                toast(err.message ?: if (isBn) "মডেল পরিবর্তন ব্যর্থ।" else "Failed to switch PAD model.")
+            }
+        }
+    }
+
+    fun updateAntiSpoofModelConfig(modelKey: String, inputFormat: PadInputFormat, cropScale: Float) {
+        val actor = _uiState.value.currentAdmin ?: return
+        recordAdminInteraction()
+        if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
+            toast(if (isBn) "অনুমতি নেই: CONFIGURE_TERMINAL প্রয়োজন।" else "Permission denied: CONFIGURE_TERMINAL required.")
+            return
+        }
+        val engine = antiSpoofEngine ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(antiSpoofActionBusy = true) }
+            val result = withContext(Dispatchers.IO) {
+                engine.updateCustomModelConfig(modelKey, inputFormat, cropScale)
+            }
+            val list = withContext(Dispatchers.IO) { engine.listAvailableModels() }
+            result.onSuccess { info ->
+                _uiState.update {
+                    it.copy(
+                        antiSpoofActionBusy = false,
+                        antiSpoofModelInfo = info,
+                        availableAntiSpoofModels = list
+                    )
+                }
+                toast(if (isBn) "PAD প্রি-প্রসেসিং আপডেট হয়েছে।" else "PAD preprocessing updated.")
+            }.onFailure { err ->
+                _uiState.update { it.copy(antiSpoofActionBusy = false, availableAntiSpoofModels = list) }
+                toast(err.message ?: if (isBn) "আপডেট ব্যর্থ।" else "Failed to update PAD config.")
+            }
+        }
+    }
+
+    fun removeCustomAntiSpoofModel(modelKey: String) {
+        val actor = _uiState.value.currentAdmin ?: return
+        recordAdminInteraction()
+        if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
+            toast(if (isBn) "অনুমতি নেই: CONFIGURE_TERMINAL প্রয়োজন।" else "Permission denied: CONFIGURE_TERMINAL required.")
+            return
+        }
+        val engine = antiSpoofEngine ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(antiSpoofActionBusy = true) }
+            val info = withContext(Dispatchers.IO) { engine.removeCustomModel(modelKey) }
+            val list = withContext(Dispatchers.IO) { engine.listAvailableModels() }
+            _uiState.update {
+                it.copy(
+                    antiSpoofActionBusy = false,
+                    antiSpoofModelInfo = info,
+                    availableAntiSpoofModels = list
+                )
+            }
             repository.logAudit(
                 "ADMIN", actor.id, actor.fullName,
                 "ANTI_SPOOF_MODEL_REMOVED", "TERMINAL", _uiState.value.config.terminalId,
-                "Removed custom PAD model; reverted to built-in signal screening"
+                "Removed custom PAD model '$modelKey'; active model is now '${info.modelName}'"
             )
-            toast(if (isBn) "কাস্টম মডেল সরিয়ে বিল্ট-ইন স্ক্রিনিং চালু করা হয়েছে।" else "Removed custom model; using built-in signal screening.")
+            toast(
+                if (isBn) "কাস্টম PAD মডেল সরানো হয়েছে। সক্রিয় মডেল: ${info.modelName}"
+                else "Removed custom PAD model. Active: ${info.modelName}"
+            )
+        }
+    }
+
+    fun removeAntiSpoofModel() {
+        val current = _uiState.value.antiSpoofModelInfo
+        if (!current.isBuiltIn && current.modelKey.isNotBlank()) {
+            removeCustomAntiSpoofModel(current.modelKey)
         }
     }
 
@@ -590,7 +698,8 @@ class AdminViewModel(
                     it.copy(
                         modelInfo = embeddingEngine.getModelInfo(),
                         availableModels = embeddingEngine.listAvailableModels(),
-                        antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo()
+                        antiSpoofModelInfo = antiSpoofEngine?.getModelInfo() ?: AntiSpoofModelInfo(),
+                        availableAntiSpoofModels = antiSpoofEngine?.listAvailableModels().orEmpty()
                     )
                 }
             }

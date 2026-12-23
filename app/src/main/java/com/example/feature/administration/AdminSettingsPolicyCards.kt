@@ -40,6 +40,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.biometric.HardwareAccelerationMode
 import com.example.core.biometric.ModelNormalizationMode
+import com.example.core.camera.AutoLightController
+import com.example.core.camera.FlashLightMode
 import com.example.core.database.TerminalPunchMode
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.LocalAppLanguage
@@ -243,6 +245,7 @@ internal fun BiometricPolicyCard(
     val cfg = state.config
     var matchThreshold by remember(cfg.matchThreshold) { mutableFloatStateOf(cfg.matchThreshold) }
     var cooldownSec by remember(cfg.duplicateCooldownSeconds) { mutableFloatStateOf(cfg.duplicateCooldownSeconds.toFloat()) }
+    var autoLightLuma by remember(cfg.autoLightThresholdLuma) { mutableFloatStateOf(cfg.autoLightThresholdLuma) }
     var holdSeconds by remember(cfg.successDisplaySeconds) { mutableFloatStateOf(cfg.successDisplaySeconds.toFloat()) }
     var showPurgeConfirm by remember { mutableStateOf(false) }
 
@@ -315,6 +318,63 @@ internal fun BiometricPolicyCard(
             if (isBn) "যেকোনো আলোতে স্বয়ংক্রিয় সমন্বয় (Adaptive Lighting)" else "Adaptive Multi-Lighting Mode",
             cfg.adaptiveLightingEnabled
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(adaptiveLightingEnabled = v) } }
+        Text(
+            text = if (isBn) "ডিফল্ট ফ্ল্যাশ / ফিল-লাইট মোড" else "Default Flash / Fill-Light Mode",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        val lightModes = listOf(
+            Triple(FlashLightMode.AUTO, if (isBn) "অটো" else "Auto", "default_light_mode_auto"),
+            Triple(FlashLightMode.ON, if (isBn) "চালু" else "On", "default_light_mode_on"),
+            Triple(FlashLightMode.OFF, if (isBn) "বন্ধ" else "Off", "default_light_mode_off")
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            lightModes.forEachIndexed { idx, (mode, label, tag) ->
+                SegmentedButton(
+                    selected = cfg.defaultLightMode == mode,
+                    onClick = { if (canConfig) viewModel.updateConfig { it.copy(defaultLightMode = mode) } },
+                    enabled = canConfig,
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = lightModes.size),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(tag)
+                ) {
+                    Text(label, maxLines = 1)
+                }
+            }
+        }
+        Text(
+            text = if (isBn) {
+                "অটো লাইট চালু হওয়ার আলো সীমা (Luma): ${formatLocalizedNumber(autoLightLuma.toInt(), language)} (প্রস্তাবিত ৬৫)"
+            } else {
+                "Auto-Light Trigger Threshold (Luma): ${autoLightLuma.toInt()} (recommended 65)"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (cfg.defaultLightMode == FlashLightMode.AUTO) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+        Slider(
+            value = autoLightLuma,
+            onValueChange = { autoLightLuma = it },
+            onValueChangeFinished = {
+                if (canConfig) {
+                    viewModel.updateConfig {
+                        it.copy(
+                            autoLightThresholdLuma = autoLightLuma.coerceIn(
+                                AutoLightController.MIN_THRESHOLD_LUMA,
+                                AutoLightController.MAX_THRESHOLD_LUMA
+                            )
+                        )
+                    }
+                }
+            },
+            valueRange = AutoLightController.MIN_THRESHOLD_LUMA..AutoLightController.MAX_THRESHOLD_LUMA,
+            enabled = canConfig,
+            modifier = Modifier.testTag("auto_light_threshold_slider")
+        )
         ToggleLine(
             if (isBn) "লাইভনেস যাচাই চালু রাখুন" else "Require Liveness Verification",
             cfg.livenessRequired

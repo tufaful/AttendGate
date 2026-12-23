@@ -9,7 +9,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.biometric.AntiSpoofCatalogEntry
 import com.example.core.biometric.AntiSpoofEngine
+import com.example.core.biometric.AntiSpoofModelCatalog
 import com.example.core.biometric.AntiSpoofModelInfo
 import com.example.core.biometric.AntiSpoofResult
 import com.example.core.biometric.BiometricModelOption
@@ -19,7 +21,13 @@ import com.example.core.biometric.FaceEmbeddingEngine
 import com.example.core.biometric.HardwareAccelerationMode
 import com.example.core.biometric.ModelInfo
 import com.example.core.biometric.ModelNormalizationMode
+import com.example.core.biometric.PadInputFormat
+import com.example.core.biometric.TfliteAntiSpoofEngine
+import com.example.core.camera.FlashLightMode
 import com.example.core.common.TimeProvider
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.security.MessageDigest
 import com.example.core.database.AdminRole
 import com.example.core.database.AdminUserEntity
 import com.example.core.database.AttendGateDatabase
@@ -248,11 +256,20 @@ class BiometricUpgradesRobolectricTest {
         }
         val fakeSpoofPass = object : AntiSpoofEngine {
             override fun getModelInfo() = AntiSpoofModelInfo()
-            override fun importModelFromUri(uri: Uri, displayName: String) = Result.failure<AntiSpoofModelInfo>(UnsupportedOperationException())
+            override fun importModelFromUri(
+                uri: Uri,
+                displayName: String,
+                inputFormat: PadInputFormat,
+                cropScale: Float
+            ) = Result.failure<AntiSpoofModelInfo>(UnsupportedOperationException())
             override fun removeCustomModel() = AntiSpoofModelInfo()
             override fun setHardwareAccelerationMode(mode: HardwareAccelerationMode) = Unit
-            override fun evaluate(alignedFaceBitmap: Bitmap, sensitivity: Float, enabled: Boolean) =
-                AntiSpoofResult.Pass(liveScore = 0.92f, source = "TEST")
+            override fun evaluate(
+                alignedFaceBitmap: Bitmap,
+                sensitivity: Float,
+                enabled: Boolean,
+                contextFaceBitmap: Bitmap?
+            ) = AntiSpoofResult.Pass(liveScore = 0.92f, source = "TEST")
             override fun close() = Unit
         }
 
@@ -301,11 +318,20 @@ class BiometricUpgradesRobolectricTest {
         }
         val fakeSpoofBlock = object : AntiSpoofEngine {
             override fun getModelInfo() = AntiSpoofModelInfo()
-            override fun importModelFromUri(uri: Uri, displayName: String) = Result.failure<AntiSpoofModelInfo>(UnsupportedOperationException())
+            override fun importModelFromUri(
+                uri: Uri,
+                displayName: String,
+                inputFormat: PadInputFormat,
+                cropScale: Float
+            ) = Result.failure<AntiSpoofModelInfo>(UnsupportedOperationException())
             override fun removeCustomModel() = AntiSpoofModelInfo()
             override fun setHardwareAccelerationMode(mode: HardwareAccelerationMode) = Unit
-            override fun evaluate(alignedFaceBitmap: Bitmap, sensitivity: Float, enabled: Boolean) =
-                AntiSpoofResult.Spoof(liveScore = 0.21f, source = "BUILTIN_SIGNAL", reason = "SCREEN_MOIRE_DETECTED")
+            override fun evaluate(
+                alignedFaceBitmap: Bitmap,
+                sensitivity: Float,
+                enabled: Boolean,
+                contextFaceBitmap: Bitmap?
+            ) = AntiSpoofResult.Spoof(liveScore = 0.21f, source = "BUILTIN_SIGNAL", reason = "SCREEN_MOIRE_DETECTED")
             override fun close() = Unit
         }
 
@@ -322,6 +348,101 @@ class BiometricUpgradesRobolectricTest {
         assertTrue(out is FaceRecognitionOutcome.Failed)
         assertEquals("ANTI_SPOOF_FAILED", (out as FaceRecognitionOutcome.Failed).code)
         assertFalse("Embedding inference must be skipped when anti-spoofing blocks frame", inferenceCalled)
+    }
+
+    @Test
+    fun `bundled MiniFASNetV2 asset matches expected size TFL3 header and SHA-256`() {
+        val bytes = context.assets.open(AntiSpoofModelCatalog.BUNDLED_ASSET_PATH).use { it.readBytes() }
+        assertEquals(1_850_744, bytes.size)
+        assertEquals('T'.code.toByte(), bytes[4])
+        assertEquals('F'.code.toByte(), bytes[5])
+        assertEquals('L'.code.toByte(), bytes[6])
+        assertEquals('3'.code.toByte(), bytes[7])
+        val sha256 = MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(
+            "4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2",
+            sha256
+        )
+    }
+
+    @Test
+    fun `AntiSpoofModelCatalog validates TFL3 streaming import and persists custom library metadata`() {
+        val catalog = AntiSpoofModelCatalog(context)
+        val tmpInvalid = File(catalog.customModelsDir(), "invalid_test.tmp")
+        val badBytes = ByteArray(60 * 1024) { 0x01 }
+        val invalidRes = runCatching {
+            catalog.streamToTempFileAndValidate(ByteArrayInputStream(badBytes), tmpInvalid)
+        }
+        assertTrue("Expected non-TFL3 file to be rejected", invalidRes.isFailure)
+        assertFalse("Temp file must be deleted on validation failure", tmpInvalid.exists())
+
+        val validBytes = ByteArray(60 * 1024) { 0x00 }.apply {
+            this[4] = 'T'.code.toByte()
+            this[5] = 'F'.code.toByte()
+            this[6] = 'L'.code.toByte()
+            this[7] = '3'.code.toByte()
+        }
+        val tmpValid = File(catalog.customModelsDir(), "valid_test.tmp")
+        val streamed = catalog.streamToTempFileAndValidate(ByteArrayInputStream(validBytes), tmpValid)
+        assertEquals(60L * 1024L, streamed.sizeBytes)
+        assertEquals(64, streamed.sha256.length)
+        tmpValid.delete()
+
+        val entry = AntiSpoofCatalogEntry(
+            key = "custom:pad_test01",
+            displayName = "Custom PAD Test",
+            fileName = "custom_pad.tflite",
+            storedFileName = "custom_pad_test01.tflite",
+            isBuiltIn = false,
+            inputWidth = 128,
+            inputHeight = 128,
+            isNchw = false,
+            inputFormat = PadInputFormat.RGB_0_1,
+            cropScale = 1.5f,
+            outputClasses = 2,
+            sha256 = streamed.sha256,
+            fileSizeBytes = streamed.sizeBytes,
+            importedAtUtcMs = 1_000L
+        )
+        catalog.saveCustomCatalog(listOf(entry))
+        val reloaded = catalog.loadCustomCatalog()
+        assertEquals(1, reloaded.size)
+        assertEquals("custom:pad_test01", reloaded[0].key)
+        assertEquals(PadInputFormat.RGB_0_1, reloaded[0].inputFormat)
+        assertEquals(1.5f, reloaded[0].cropScale, 0.001f)
+        assertFalse(reloaded[0].isNchw)
+        catalog.saveCustomCatalog(emptyList())
+    }
+
+    @Test
+    fun `TfliteAntiSpoofEngine refuses deleting built-in key and persists default AUTO light settings`() = runTest {
+        val catalog = AntiSpoofModelCatalog(context)
+        catalog.persistActiveKey(AntiSpoofModelCatalog.BUNDLED_MODEL_KEY)
+
+        val engine = TfliteAntiSpoofEngine(context)
+        try {
+            val before = engine.getModelInfo()
+            val afterDelete = engine.removeCustomModel(AntiSpoofModelCatalog.BUNDLED_MODEL_KEY)
+            assertEquals(before.modelKey, afterDelete.modelKey)
+            assertEquals(AntiSpoofModelCatalog.BUNDLED_MODEL_KEY, catalog.readPersistedActiveKey())
+
+            // Without Android native LiteRT JNI on JVM host, evaluate safely falls back to signal screening
+            val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            val result = engine.evaluate(bmp, sensitivity = 0.55f, enabled = true)
+            assertTrue(result is AntiSpoofResult.Pass || result is AntiSpoofResult.Spoof)
+            bmp.recycle()
+        } finally {
+            engine.close()
+        }
+
+        // Verify DataStore default light mode and threshold persistence
+        assertEquals(FlashLightMode.AUTO, prefsStore.getConfig().defaultLightMode)
+        assertEquals(65f, prefsStore.getConfig().autoLightThresholdLuma, 0.01f)
+        prefsStore.updateConfig { it.copy(defaultLightMode = FlashLightMode.ON, autoLightThresholdLuma = 80f) }
+        assertEquals(FlashLightMode.ON, prefsStore.getConfig().defaultLightMode)
+        assertEquals(80f, prefsStore.getConfig().autoLightThresholdLuma, 0.01f)
     }
 
     private fun fakeEmbeddingEngine(onExtract: () -> EmbeddingResult): FaceEmbeddingEngine {

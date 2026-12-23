@@ -1,13 +1,18 @@
 package com.example
 
 import com.example.core.biometric.AntiSpoofAnalyzer
+import com.example.core.biometric.AntiSpoofModelCatalog
 import com.example.core.biometric.EnrolledTemplate
 import com.example.core.biometric.FaceCropAlignment
 import com.example.core.biometric.FaceLandmark5
 import com.example.core.biometric.FaceMatchResult
 import com.example.core.biometric.FaceMatcher
 import com.example.core.biometric.FaceQualityAnalyzer
+import com.example.core.biometric.PadInputFormat
+import com.example.core.biometric.TfliteAntiSpoofEngine
 import com.example.core.biometric.TfliteFaceEmbeddingEngine
+import com.example.core.camera.AutoLightController
+import com.example.core.camera.FlashLightMode
 import com.example.core.settings.TerminalConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -280,5 +285,142 @@ class BiometricUpgradesTest {
         assertTrue(com.example.core.biometric.LiteRtGpuRuntime.isSoftwareRenderer(null))
         assertFalse(com.example.core.biometric.LiteRtGpuRuntime.isSoftwareRenderer("Adreno (TM) 740"))
         assertFalse(com.example.core.biometric.LiteRtGpuRuntime.isSoftwareRenderer("Mali-G715-Immortalis MC11"))
+    }
+
+    @Test
+    fun `AutoLightController defaults to AUTO and enforces hysteresis front offset and manual overrides`() {
+        val defaultCfg = TerminalConfig()
+        assertEquals(FlashLightMode.AUTO, defaultCfg.defaultLightMode)
+        assertEquals(65f, defaultCfg.autoLightThresholdLuma, 0.01f)
+        assertEquals(FlashLightMode.ON, FlashLightMode.AUTO.next())
+        assertEquals(FlashLightMode.OFF, FlashLightMode.ON.next())
+        assertEquals(FlashLightMode.AUTO, FlashLightMode.OFF.next())
+
+        val ctrl = AutoLightController()
+        // Low light must persist for 600ms before turning ON
+        assertFalse(ctrl.evaluate(FlashLightMode.AUTO, rawLuma = 45f, timestampMs = 0L, isFrontCamera = true))
+        assertFalse(ctrl.evaluate(FlashLightMode.AUTO, rawLuma = 45f, timestampMs = 599L, isFrontCamera = true))
+        assertTrue(ctrl.evaluate(FlashLightMode.AUTO, rawLuma = 45f, timestampMs = 600L, isFrontCamera = true))
+
+        // Inside deadband (65..135) must stay ON with no flicker
+        assertTrue(ctrl.evaluate(FlashLightMode.AUTO, rawLuma = 120f, timestampMs = 1_000L, isFrontCamera = true))
+        assertTrue(ctrl.evaluate(FlashLightMode.AUTO, rawLuma = 120f, timestampMs = 5_000L, isFrontCamera = true))
+
+        // Front ring offset (+15 => offThreshold 150f): 142f stays ON even after long hold
+        ctrl.reset()
+        ctrl.evaluate(FlashLightMode.AUTO, 40f, 0L, isFrontCamera = true)
+        assertTrue(ctrl.evaluate(FlashLightMode.AUTO, 40f, 700L, isFrontCamera = true))
+        for (i in 0..10) {
+            assertTrue(ctrl.evaluate(FlashLightMode.AUTO, 142f, 1_000L + i * 500L, isFrontCamera = true))
+        }
+
+        // Bright scene above 150f turns OFF only after 1500ms hold
+        for (i in 0..4) {
+            ctrl.evaluate(FlashLightMode.AUTO, 190f, 7_000L + i * 50L, isFrontCamera = true)
+        }
+        assertTrue(ctrl.evaluate(FlashLightMode.AUTO, 190f, 8_400L, isFrontCamera = true))
+        assertFalse(ctrl.evaluate(FlashLightMode.AUTO, 190f, 9_000L, isFrontCamera = true))
+
+        // Manual overrides bypass hysteresis instantly
+        assertTrue(ctrl.evaluate(FlashLightMode.ON, rawLuma = 240f, timestampMs = 9_100L))
+        assertFalse(ctrl.evaluate(FlashLightMode.OFF, rawLuma = 10f, timestampMs = 9_200L))
+        assertFalse(ctrl.isAutoBoostActive)
+    }
+
+    @Test
+    fun `computeContextCropRect scales 2_7x and shifts cleanly inside frame bounds`() {
+        // Centered 100x100 face in 640x480 frame -> 270x270 centered crop
+        val centered = FaceCropAlignment.computeContextCropRect(
+            boxLeft = 270f, boxTop = 190f, boxRight = 370f, boxBottom = 290f,
+            imageWidth = 640, imageHeight = 480, scale = 2.7f
+        )
+        assertEquals(270f, centered.width.toFloat(), 2f)
+        assertEquals(270f, centered.height.toFloat(), 2f)
+        assertTrue(centered.left >= 0 && centered.right < 640)
+        assertTrue(centered.top >= 0 && centered.bottom < 480)
+
+        // Edge face shifts inward instead of clipping out of bounds
+        val edge = FaceCropAlignment.computeContextCropRect(
+            boxLeft = 0f, boxTop = 0f, boxRight = 100f, boxBottom = 100f,
+            imageWidth = 640, imageHeight = 480, scale = 2.7f
+        )
+        assertEquals(0, edge.left)
+        assertEquals(0, edge.top)
+        assertEquals(270f, edge.width.toFloat(), 2f)
+        assertEquals(270f, edge.height.toFloat(), 2f)
+
+        // Full-frame face clamps to image dimensions safely
+        val full = FaceCropAlignment.computeContextCropRect(
+            boxLeft = 0f, boxTop = 0f, boxRight = 640f, boxBottom = 480f,
+            imageWidth = 640, imageHeight = 480, scale = 2.7f
+        )
+        assertEquals(0, full.left)
+        assertEquals(0, full.top)
+        assertEquals(639, full.right)
+        assertEquals(479, full.bottom)
+    }
+
+    @Test
+    fun `parsePadTensorSpec accepts NHWC and NCHW with 1 to 3 classes and rejects invalid shapes`() {
+        val nchw = AntiSpoofModelCatalog.parsePadTensorSpec(intArrayOf(1, 3, 80, 80), intArrayOf(1, 3))
+        assertTrue(nchw.isNchw)
+        assertEquals(80, nchw.inputWidth)
+        assertEquals(80, nchw.inputHeight)
+        assertEquals(3, nchw.outputClasses)
+
+        val nhwc = AntiSpoofModelCatalog.parsePadTensorSpec(intArrayOf(1, 128, 96, 3), intArrayOf(1, 2))
+        assertFalse(nhwc.isNchw)
+        assertEquals(96, nhwc.inputWidth)
+        assertEquals(128, nhwc.inputHeight)
+        assertEquals(2, nhwc.outputClasses)
+
+        val binary = AntiSpoofModelCatalog.parsePadTensorSpec(intArrayOf(1, 64, 64, 3), intArrayOf(1, 1))
+        assertEquals(1, binary.outputClasses)
+
+        val rejects = listOf(
+            intArrayOf(2, 3, 80, 80) to intArrayOf(1, 3),
+            intArrayOf(1, 4, 80, 80) to intArrayOf(1, 3),
+            intArrayOf(1, 3, 80, 80) to intArrayOf(1, 4),
+            intArrayOf(1, 16, 16, 3) to intArrayOf(1, 2)
+        )
+        for ((inS, outS) in rejects) {
+            val failed = runCatching { AntiSpoofModelCatalog.parsePadTensorSpec(inS, outS) }.isFailure
+            assertTrue("Expected rejection for ${inS.contentToString()} -> ${outS.contentToString()}", failed)
+        }
+    }
+
+    @Test
+    fun `encodePixelsToFloatArray supports BGR_0_255 NCHW and RGB normalizations in NHWC`() {
+        // 2 pixels: (R=10, G=20, B=30), (R=200, G=150, B=100)
+        val pixels = intArrayOf(rgb(10, 20, 30), rgb(200, 150, 100))
+
+        // NCHW planar BGR [0..255]: [B0, B1, G0, G1, R0, R1]
+        val bgrNchw = TfliteAntiSpoofEngine.encodePixelsToFloatArray(
+            pixels, width = 2, height = 1, isNchw = true, format = PadInputFormat.BGR_0_255
+        )
+        assertEquals(6, bgrNchw.size)
+        assertEquals(30f, bgrNchw[0], 0.001f)
+        assertEquals(100f, bgrNchw[1], 0.001f)
+        assertEquals(20f, bgrNchw[2], 0.001f)
+        assertEquals(150f, bgrNchw[3], 0.001f)
+        assertEquals(10f, bgrNchw[4], 0.001f)
+        assertEquals(200f, bgrNchw[5], 0.001f)
+
+        // NHWC interleaved RGB [0..1]
+        val rgb01 = TfliteAntiSpoofEngine.encodePixelsToFloatArray(
+            pixels, width = 2, height = 1, isNchw = false, format = PadInputFormat.RGB_0_1
+        )
+        assertEquals(10f / 255f, rgb01[0], 0.001f)
+        assertEquals(20f / 255f, rgb01[1], 0.001f)
+        assertEquals(30f / 255f, rgb01[2], 0.001f)
+        assertEquals(200f / 255f, rgb01[3], 0.001f)
+
+        // NHWC RGB [-1..1]
+        val rgbSigned = TfliteAntiSpoofEngine.encodePixelsToFloatArray(
+            intArrayOf(rgb(0, 128, 255)), width = 1, height = 1, isNchw = false, format = PadInputFormat.RGB_MINUS_ONE_TO_ONE
+        )
+        assertEquals(-1f, rgbSigned[0], 0.01f)
+        assertEquals(0f, rgbSigned[1], 0.01f)
+        assertEquals(1f, rgbSigned[2], 0.01f)
     }
 }

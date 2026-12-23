@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.biometric.HardwareAccelerationMode
 import com.example.core.biometric.ModelNormalizationMode
+import com.example.core.camera.AutoLightController
+import com.example.core.camera.FlashLightMode
 import com.example.core.database.TerminalPunchMode
 import com.example.core.database.TerminalStatus
 import com.example.core.localization.AppLanguage
@@ -66,6 +68,8 @@ data class TerminalConfig(
     val adaptiveTemplateUpdateEnabled: Boolean = false,
     val occlusionDetectionEnabled: Boolean = true,
     val borderlineDoubleFrameEnabled: Boolean = true,
+    val defaultLightMode: FlashLightMode = FlashLightMode.AUTO,
+    val autoLightThresholdLuma: Float = AutoLightController.DEFAULT_TURN_ON_LUMA,
     val wallpaperTheme: String = "AZURE",
     val wallpaperUri: String? = null
 )
@@ -116,6 +120,8 @@ class TerminalPreferencesStore(
         val ADAPTIVE_TEMPLATE_UPDATE = booleanPreferencesKey("adaptive_template_update_enabled")
         val OCCLUSION_DETECTION_ENABLED = booleanPreferencesKey("occlusion_detection_enabled")
         val BORDERLINE_DOUBLE_FRAME = booleanPreferencesKey("borderline_double_frame_enabled")
+        val DEFAULT_LIGHT_MODE = stringPreferencesKey("default_light_mode")
+        val AUTO_LIGHT_THRESHOLD_LUMA = floatPreferencesKey("auto_light_threshold_luma")
         val WALLPAPER_THEME = stringPreferencesKey("wallpaper_theme")
         val WALLPAPER_URI = stringPreferencesKey("wallpaper_uri")
     }
@@ -175,6 +181,11 @@ class TerminalPreferencesStore(
             adaptiveTemplateUpdateEnabled = p[Keys.ADAPTIVE_TEMPLATE_UPDATE] ?: false,
             occlusionDetectionEnabled = p[Keys.OCCLUSION_DETECTION_ENABLED] ?: true,
             borderlineDoubleFrameEnabled = p[Keys.BORDERLINE_DOUBLE_FRAME] ?: true,
+            defaultLightMode = runCatching {
+                FlashLightMode.valueOf(p[Keys.DEFAULT_LIGHT_MODE] ?: FlashLightMode.AUTO.name)
+            }.getOrDefault(FlashLightMode.AUTO),
+            autoLightThresholdLuma = (p[Keys.AUTO_LIGHT_THRESHOLD_LUMA] ?: AutoLightController.DEFAULT_TURN_ON_LUMA)
+                .coerceIn(AutoLightController.MIN_THRESHOLD_LUMA, AutoLightController.MAX_THRESHOLD_LUMA),
             wallpaperTheme = p[Keys.WALLPAPER_THEME] ?: "AZURE",
             wallpaperUri = p[Keys.WALLPAPER_URI]
         )
@@ -234,6 +245,9 @@ class TerminalPreferencesStore(
         p[Keys.ADAPTIVE_TEMPLATE_UPDATE] = updated.adaptiveTemplateUpdateEnabled
         p[Keys.OCCLUSION_DETECTION_ENABLED] = updated.occlusionDetectionEnabled
         p[Keys.BORDERLINE_DOUBLE_FRAME] = updated.borderlineDoubleFrameEnabled
+        p[Keys.DEFAULT_LIGHT_MODE] = updated.defaultLightMode.name
+        p[Keys.AUTO_LIGHT_THRESHOLD_LUMA] = updated.autoLightThresholdLuma
+            .coerceIn(AutoLightController.MIN_THRESHOLD_LUMA, AutoLightController.MAX_THRESHOLD_LUMA)
         p[Keys.WALLPAPER_THEME] = updated.wallpaperTheme
         p[Keys.WALLPAPER_URI] = updated.wallpaperUri.orEmpty()
     }

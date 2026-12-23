@@ -26,9 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -56,6 +54,8 @@ import com.example.core.biometric.EnrollmentConsistencyResult
 import com.example.core.biometric.QualityIssue
 import com.example.core.camera.CameraPreviewSurface
 import com.example.core.camera.FaceCameraAnalyzer
+import com.example.core.camera.FlashLightMode
+import com.example.core.camera.FlashLightModeButton
 import com.example.core.camera.ScreenFillLightOverlay
 import com.example.core.database.AdminUserEntity
 import com.example.core.database.EmployeeEntity
@@ -165,6 +165,8 @@ internal fun EnrollmentCameraViewport(
     observedSceneLuma: Float,
     liveDetectedBox: RectF?,
     adaptiveLighting: Boolean,
+    lightMode: FlashLightMode,
+    isAutoLightActive: Boolean,
     lightBoostEnabled: Boolean,
     sampleThumbnails: List<Bitmap?>,
     liveTone: EnrollmentLiveTone,
@@ -290,24 +292,14 @@ internal fun EnrollmentCameraViewport(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
+                        FlashLightModeButton(
+                            mode = lightMode,
+                            isAutoBoostActive = isAutoLightActive,
+                            isBengali = isBengali,
+                            testTag = "enrollment_light_boost_button",
                             onClick = onToggleLightBoost,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (lightBoostEnabled) statusColors.warning.copy(alpha = 0.90f)
-                                    else Color(0xAA0B1322)
-                                )
-                                .border(1.dp, statusColors.border, CircleShape)
-                                .testTag("enrollment_light_boost_button")
-                        ) {
-                            Icon(
-                                imageVector = if (lightBoostEnabled) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                                contentDescription = if (isBengali) "আলো বাড়ান" else "Toggle Light Boost",
-                                tint = if (lightBoostEnabled) Color(0xFF0B1322) else Color.White
-                            )
-                        }
+                            showSubtleBorderWhenOff = true
+                        )
                         IconButton(
                             onClick = onSwitchCamera,
                             modifier = Modifier

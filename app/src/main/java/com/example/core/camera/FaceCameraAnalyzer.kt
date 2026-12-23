@@ -49,6 +49,7 @@ class FaceCameraAnalyzer(
     private val prefilterThresholds: (() -> QualityThresholds?)? = null,
     private val shouldExtractCrop: ((trackingId: Int?) -> Boolean)? = null,
     private val deferLightingNormalization: Boolean = false,
+    private val extractAntiSpoofContextCrop: Boolean = false,
     private val onObservation: (FaceObservation) -> Unit,
     private val onAnalyzerError: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
@@ -242,11 +243,13 @@ class FaceCameraAnalyzer(
     private fun postObservation(observation: FaceObservation) {
         if (released) {
             observation.alignedFaceBitmap?.recycle()
+            observation.antiSpoofContextBitmap?.recycle()
             return
         }
         mainHandler.post {
             if (released) {
                 observation.alignedFaceBitmap?.recycle()
+                observation.antiSpoofContextBitmap?.recycle()
             } else {
                 onObservation(observation)
             }
@@ -415,23 +418,54 @@ class FaceCameraAnalyzer(
             FaceCropAlignment.computeSimilarityTransform5Point(it, outSize = outSize)
         }
 
+        var contextCrop: Bitmap? = null
         val rawCrop = if (preDecodedUpright != null) {
             runCatching {
-                if (sim5 != null) {
+                val aligned = if (sim5 != null) {
                     extractAlignedFace5Point(preDecodedUpright, sim5, outSize, preRotatedDegrees = 0)
                 } else {
                     extractAlignedFace(preDecodedUpright, fallbackTransform, preRotatedDegrees = 0)
                 }
+                if (extractAntiSpoofContextCrop) {
+                    contextCrop = runCatching {
+                        extractContextCropBitmap(
+                            source = preDecodedUpright,
+                            boxLeft = box.left.toFloat(),
+                            boxTop = box.top.toFloat(),
+                            boxRight = box.right.toFloat(),
+                            boxBottom = box.bottom.toFloat(),
+                            preRotatedDegrees = 0,
+                            scale = 2.7f,
+                            outSize = ANTI_SPOOF_CONTEXT_CROP_SIZE
+                        )
+                    }.getOrNull()
+                }
+                aligned
             }.getOrNull().also { preDecodedUpright.recycle() }
         } else if (imageProxy != null) {
             val sensorBitmap = runCatching { imageProxy.toBitmap() }.getOrNull()
             if (sensorBitmap != null) {
                 runCatching {
-                    if (sim5 != null) {
+                    val aligned = if (sim5 != null) {
                         extractAlignedFace5Point(sensorBitmap, sim5, outSize, preRotatedDegrees = rotation)
                     } else {
                         extractAlignedFace(sensorBitmap, fallbackTransform, preRotatedDegrees = rotation)
                     }
+                    if (extractAntiSpoofContextCrop) {
+                        contextCrop = runCatching {
+                            extractContextCropBitmap(
+                                source = sensorBitmap,
+                                boxLeft = box.left.toFloat(),
+                                boxTop = box.top.toFloat(),
+                                boxRight = box.right.toFloat(),
+                                boxBottom = box.bottom.toFloat(),
+                                preRotatedDegrees = rotation,
+                                scale = 2.7f,
+                                outSize = ANTI_SPOOF_CONTEXT_CROP_SIZE
+                            )
+                        }.getOrNull()
+                    }
+                    aligned
                 }.getOrNull().also { sensorBitmap.recycle() }
             } else {
                 null
@@ -470,6 +504,8 @@ class FaceCameraAnalyzer(
                 )
             if (failedPhotometric) {
                 rawCrop.recycle()
+                contextCrop?.recycle()
+                contextCrop = null
                 finalCrop = null
             } else if (adaptiveLightingEnabled && !deferLightingNormalization) {
                 val litCrop = runCatching { FaceLightingNormalizer.normalizeBitmap(rawCrop) }.getOrNull()
@@ -483,6 +519,8 @@ class FaceCameraAnalyzer(
                 finalCrop = rawCrop
             }
         } else {
+            contextCrop?.recycle()
+            contextCrop = null
             finalCrop = null
             measuredLuma = fallbackFrameLuma
             measuredSharpness = 0f
@@ -503,7 +541,8 @@ class FaceCameraAnalyzer(
                 alignedFaceBitmap = finalCrop,
                 timestampMs = wallNow,
                 occlusionDetected = occlusionDetected,
-                landmarks5 = landmarks5
+                landmarks5 = landmarks5,
+                antiSpoofContextBitmap = contextCrop
             )
         )
     }
@@ -606,11 +645,65 @@ class FaceCameraAnalyzer(
         }.getOrDefault(128f)
     }
 
+    private fun extractContextCropBitmap(
+        source: Bitmap,
+        boxLeft: Float,
+        boxTop: Float,
+        boxRight: Float,
+        boxBottom: Float,
+        preRotatedDegrees: Int,
+        scale: Float,
+        outSize: Int
+    ): Bitmap {
+        val uprightW = if (preRotatedDegrees == 90 || preRotatedDegrees == 270) source.height else source.width
+        val uprightH = if (preRotatedDegrees == 90 || preRotatedDegrees == 270) source.width else source.height
+        val cropRect = FaceCropAlignment.computeContextCropRect(
+            boxLeft = boxLeft,
+            boxTop = boxTop,
+            boxRight = boxRight,
+            boxBottom = boxBottom,
+            imageWidth = uprightW,
+            imageHeight = uprightH,
+            scale = scale
+        )
+        val matrix = Matrix().apply {
+            when (preRotatedDegrees) {
+                90 -> {
+                    postRotate(90f)
+                    postTranslate(source.height.toFloat(), 0f)
+                }
+                180 -> {
+                    postRotate(180f)
+                    postTranslate(source.width.toFloat(), source.height.toFloat())
+                }
+                270 -> {
+                    postRotate(270f)
+                    postTranslate(0f, source.width.toFloat())
+                }
+            }
+            postTranslate(-cropRect.left.toFloat(), -cropRect.top.toFloat())
+            postScale(
+                outSize.toFloat() / cropRect.width.toFloat(),
+                outSize.toFloat() / cropRect.height.toFloat()
+            )
+        }
+        val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(Color.rgb(128, 128, 128))
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        canvas.drawBitmap(source, matrix, paint)
+        return output
+    }
+
     fun release() {
         released = true
         mainHandler.removeCallbacksAndMessages(null)
         if (inFlightFrames.get() <= 0) {
             scheduleFinalizeRelease()
         }
+    }
+
+    companion object {
+        private const val ANTI_SPOOF_CONTEXT_CROP_SIZE = 128
     }
 }

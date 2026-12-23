@@ -264,7 +264,9 @@ fun SettingsTab(
                 canConfig = canConfig,
                 isBn = isBn,
                 onImportAntiSpoofModel = { antiSpoofModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
-                onRemoveAntiSpoofModel = viewModel::removeAntiSpoofModel
+                onSelectAntiSpoofModel = viewModel::selectAntiSpoofModel,
+                onDeleteAntiSpoofModel = viewModel::removeCustomAntiSpoofModel,
+                onUpdateModelConfig = viewModel::updateAntiSpoofModelConfig
             )
         }
         item { VoiceFeedbackSettingsCard(state, viewModel, canConfig, isBn) }

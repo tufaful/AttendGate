@@ -14,6 +14,12 @@ enum class HardwareAccelerationMode {
     CPU_ONLY
 }
 
+enum class PadInputFormat {
+    BGR_0_255,
+    RGB_0_1,
+    RGB_MINUS_ONE_TO_ONE
+}
+
 data class FaceLandmark5(
     val leftEyeX: Float,
     val leftEyeY: Float,
@@ -44,13 +50,37 @@ data class ModelInfo(
 
 data class AntiSpoofModelInfo(
     val isCustomModelLoaded: Boolean = false,
+    val isModelLoaded: Boolean = false,
+    val modelKey: String = "",
+    val isBuiltIn: Boolean = false,
     val modelName: String = "",
     val inputWidth: Int = 0,
     val inputHeight: Int = 0,
+    val isNchw: Boolean = false,
+    val inputFormat: PadInputFormat = PadInputFormat.BGR_0_255,
+    val cropScale: Float = 2.7f,
+    val outputClasses: Int = 0,
     val sha256: String = "",
     val fileSizeBytes: Long = 0L,
     val activeBackend: String = "BUILTIN_HEURISTIC",
     val errorReason: String? = null
+)
+
+data class AntiSpoofModelOption(
+    val key: String,
+    val displayName: String,
+    val fileName: String,
+    val isBuiltIn: Boolean,
+    val isActive: Boolean,
+    val inputWidth: Int,
+    val inputHeight: Int,
+    val isNchw: Boolean,
+    val inputFormat: PadInputFormat,
+    val cropScale: Float,
+    val outputClasses: Int,
+    val sha256: String,
+    val fileSizeBytes: Long,
+    val importedAtUtcMs: Long? = null
 )
 
 sealed interface AntiSpoofResult {
@@ -99,7 +129,9 @@ data class FaceObservation(
     val alignedFaceBitmap: Bitmap?,
     val timestampMs: Long,
     val occlusionDetected: Boolean = false,
-    val landmarks5: FaceLandmark5? = null
+    val landmarks5: FaceLandmark5? = null,
+    /** Optional 2.7x context-expanded face crop used by Silent-Face/MiniFASNet PAD models. */
+    val antiSpoofContextBitmap: Bitmap? = null
 )
 
 enum class QualityIssue {

@@ -18,6 +18,8 @@ import com.example.core.biometric.LivenessEvaluation
 import com.example.core.biometric.QualityIssue
 import com.example.core.biometric.QualityThresholds
 import com.example.core.biometric.UsbFingerprintDeviceManager
+import com.example.core.camera.AutoLightController
+import com.example.core.camera.FlashLightMode
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.common.TimeProvider
 import com.example.core.database.LivenessResult
@@ -62,6 +64,7 @@ class TerminalViewModel(
 
     private val livenessDetector = LivenessDetector()
     private val sessionTracker = ContinuousFaceSessionTracker()
+    private val autoLightController = AutoLightController()
     private val standbyController = TerminalStandbyController(viewModelScope, timeProvider)
     private val voiceLoopController = TerminalVoiceLoopController(voiceFeedbackController)
     private val processingPipeline = AtomicBoolean(false)
@@ -138,13 +141,26 @@ class TerminalViewModel(
         viewModelScope.launch {
             prefsStore.configFlow.collect { cfg ->
                 val previousMode = _uiState.value.config.hardwareAccelerationMode
+                val previousDefaultLight = _uiState.value.config.defaultLightMode
                 _uiState.update { state ->
                     val nextState = if (cfg.terminalStatus == TerminalStatus.REVOKED) {
                         TerminalState.DEVICE_ERROR
                     } else {
                         state.terminalState
                     }
-                    state.copy(config = cfg, terminalState = nextState)
+                    val syncLightMode = previousDefaultLight != cfg.defaultLightMode || !state.isCameraActive
+                    val nextLightMode = if (syncLightMode) cfg.defaultLightMode else state.lightMode
+                    state.copy(
+                        config = cfg,
+                        terminalState = nextState,
+                        lightMode = nextLightMode,
+                        isAutoLightActive = if (syncLightMode) false else state.isAutoLightActive,
+                        lightBoostEnabled = if (syncLightMode) {
+                            nextLightMode == FlashLightMode.ON
+                        } else {
+                            state.lightBoostEnabled
+                        }
+                    )
                 }
                 if (previousMode != cfg.hardwareAccelerationMode) {
                     launch(Dispatchers.IO) {
@@ -236,14 +252,19 @@ class TerminalViewModel(
         }
         livenessDetector.reset()
         sessionTracker.resetAll()
+        autoLightController.reset()
         standbyController.onWake(nowElapsed)
         _uiState.update { state ->
+            val defaultMode = state.config.defaultLightMode
             state.copy(
                 isCameraActive = true,
                 isCameraBound = false,
                 detectedBox = null,
                 qualityIssue = null,
                 livenessProgress = 0f,
+                lightMode = defaultMode,
+                isAutoLightActive = false,
+                lightBoostEnabled = defaultMode == FlashLightMode.ON,
                 standbyCountdownSeconds = null,
                 terminalState = when {
                     state.config.terminalStatus == TerminalStatus.REVOKED -> TerminalState.DEVICE_ERROR
@@ -266,6 +287,7 @@ class TerminalViewModel(
         voiceLoopController.stop(silenceAudio = true)
         livenessDetector.reset()
         sessionTracker.resetAll()
+        autoLightController.reset()
         _uiState.update {
             it.copy(
                 isCameraActive = false,
@@ -273,6 +295,8 @@ class TerminalViewModel(
                 detectedBox = null,
                 qualityIssue = null,
                 livenessProgress = 0f,
+                lightMode = it.config.defaultLightMode,
+                isAutoLightActive = false,
                 lightBoostEnabled = false,
                 standbyCountdownSeconds = null,
                 terminalState = if (it.config.terminalStatus == TerminalStatus.REVOKED) {
@@ -325,12 +349,27 @@ class TerminalViewModel(
         val current = _uiState.value.config.useFrontCamera
         sessionTracker.resetAll()
         livenessDetector.reset()
+        autoLightController.reset()
+        _uiState.update {
+            it.copy(
+                isAutoLightActive = false,
+                lightBoostEnabled = it.lightMode == FlashLightMode.ON
+            )
+        }
         viewModelScope.launch { prefsStore.updateConfig { it.copy(useFrontCamera = !current) } }
     }
 
     fun toggleLightBoost() {
         standbyController.recordActivity()
-        _uiState.update { it.copy(lightBoostEnabled = !it.lightBoostEnabled) }
+        autoLightController.onModeChanged()
+        _uiState.update { state ->
+            val nextMode = state.lightMode.next()
+            state.copy(
+                lightMode = nextMode,
+                isAutoLightActive = false,
+                lightBoostEnabled = nextMode == FlashLightMode.ON
+            )
+        }
     }
 
     fun dismissBannerNow() {
@@ -364,6 +403,7 @@ class TerminalViewModel(
     fun onFaceObservation(observation: FaceObservation) {
         val snapshot = _uiState.value
         val crop = observation.alignedFaceBitmap
+        val contextCrop = observation.antiSpoofContextBitmap
 
         if (!snapshot.isCameraActive || snapshot.config.terminalStatus != TerminalStatus.ACTIVE ||
             !snapshot.hasCameraPermission || processingPipeline.get()
@@ -372,14 +412,30 @@ class TerminalViewModel(
                 voiceLoopController.stop(silenceAudio = true)
             }
             crop?.recycle()
+            contextCrop?.recycle()
             return
         }
 
         val elapsedNow = timeProvider.elapsedRealtimeMillis()
-        _uiState.update { it.copy(observedSceneLuma = observation.meanLuma) }
+        val effectiveLightOn = autoLightController.evaluate(
+            mode = snapshot.lightMode,
+            rawLuma = observation.meanLuma,
+            timestampMs = elapsedNow,
+            turnOnThresholdLuma = snapshot.config.autoLightThresholdLuma,
+            isFrontCamera = snapshot.config.useFrontCamera
+        )
+        val autoBoostActive = autoLightController.isAutoBoostActive
+        _uiState.update {
+            it.copy(
+                observedSceneLuma = observation.meanLuma,
+                isAutoLightActive = autoBoostActive,
+                lightBoostEnabled = effectiveLightOn
+            )
+        }
 
         if (observation.faceCount == 0) {
             crop?.recycle()
+            contextCrop?.recycle()
             if (sessionTracker.onNoFace(elapsedNow)) {
                 pendingBorderlineEmbedding = null
                 voiceLoopController.stop(silenceAudio = true)
@@ -394,6 +450,7 @@ class TerminalViewModel(
 
         if (observation.faceCount > 1) {
             crop?.recycle()
+            contextCrop?.recycle()
             voiceLoopController.stop(silenceAudio = true)
             livenessDetector.reset()
             _uiState.update {
@@ -410,6 +467,7 @@ class TerminalViewModel(
         when (val decision = sessionTracker.evaluateFaceFrame(observation.trackingId, elapsedNow)) {
             FrameTrackingDecision.HoldCurrentOutcome -> {
                 crop?.recycle()
+                contextCrop?.recycle()
                 _uiState.update { it.copy(detectedBox = observation.normalizedBox, qualityIssue = null) }
                 return
             }
@@ -443,6 +501,7 @@ class TerminalViewModel(
         when (val quality = FaceQualityAnalyzer.evaluate(observation, thresholds)) {
             is FaceQualityResult.Rejected -> {
                 crop?.recycle()
+                contextCrop?.recycle()
                 _uiState.update { it.copy(terminalState = TerminalState.IMAGE_QUALITY_CHECK, qualityIssue = quality.issue) }
                 return
             }
@@ -462,11 +521,13 @@ class TerminalViewModel(
             ) {
                 is LivenessEvaluation.InProgress -> {
                     crop?.recycle()
+                    contextCrop?.recycle()
                     _uiState.update { it.copy(terminalState = TerminalState.LIVENESS_CHECK, livenessProgress = eval.progress) }
                     return
                 }
                 is LivenessEvaluation.Failed -> {
                     crop?.recycle()
+                    contextCrop?.recycle()
                     livenessDetector.reset()
                     sessionTracker.recordOutcome(observation.trackingId, SessionOutcome.FAILURE, elapsedNow)
                     showFailureBanner(TerminalState.LIVENESS_FAILED, "LIVENESS_FAILED", eval.reason, observation.trackingId)
@@ -480,6 +541,7 @@ class TerminalViewModel(
 
         if (!embeddingEngine.getModelInfo().isAvailable || cachedTemplates.isEmpty()) {
             crop?.recycle()
+            contextCrop?.recycle()
             livenessDetector.reset()
             sessionTracker.recordOutcome(observation.trackingId, SessionOutcome.FAILURE, elapsedNow)
             val code = if (!embeddingEngine.getModelInfo().isAvailable) "MODEL_UNAVAILABLE" else "NO_ENROLLMENTS"
@@ -489,6 +551,7 @@ class TerminalViewModel(
 
         if (crop == null || !processingPipeline.compareAndSet(false, true)) {
             crop?.recycle()
+            contextCrop?.recycle()
             return
         }
 
@@ -511,7 +574,8 @@ class TerminalViewModel(
                         config = cfg,
                         shouldReportNoMatch = { sessionTracker.shouldReportNoMatch(capturedTrackingId) },
                         antiSpoofEngine = antiSpoofEngine,
-                        previousBorderlineEmbedding = pendingBorderlineEmbedding
+                        previousBorderlineEmbedding = pendingBorderlineEmbedding,
+                        contextFaceBitmap = contextCrop
                     )
                 ) {
                     is FaceRecognitionOutcome.Matched -> {
@@ -559,6 +623,7 @@ class TerminalViewModel(
             } finally {
                 if (normalizedCrop !== crop) normalizedCrop.recycle()
                 crop.recycle()
+                contextCrop?.recycle()
                 if (!keepLivenessForRetry) livenessDetector.reset()
                 processingPipeline.set(false)
             }

@@ -2,6 +2,7 @@ package com.example.feature.administration
 
 import com.example.core.audio.VoiceEngineStatus
 import com.example.core.biometric.AntiSpoofModelInfo
+import com.example.core.biometric.AntiSpoofModelOption
 import com.example.core.biometric.BiometricModelOption
 import com.example.core.biometric.ModelInfo
 import com.example.core.database.AdminUserEntity
@@ -46,6 +47,7 @@ data class AdminUiState(
     val availableModels: List<BiometricModelOption> = emptyList(),
     val modelActionBusy: Boolean = false,
     val antiSpoofModelInfo: AntiSpoofModelInfo = AntiSpoofModelInfo(),
+    val availableAntiSpoofModels: List<AntiSpoofModelOption> = emptyList(),
     val antiSpoofActionBusy: Boolean = false,
     val voiceStatus: VoiceEngineStatus = VoiceEngineStatus(),
     val deviceHealth: DeviceHealthSnapshot? = null,

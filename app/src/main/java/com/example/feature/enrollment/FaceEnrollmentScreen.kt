@@ -81,7 +81,9 @@ import com.example.core.biometric.FaceQualityAnalyzer
 import com.example.core.biometric.FaceQualityResult
 import com.example.core.biometric.QualityIssue
 import com.example.core.biometric.QualityThresholds
+import com.example.core.camera.AutoLightController
 import com.example.core.camera.FaceCameraAnalyzer
+import com.example.core.camera.FlashLightMode
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.EnrollmentStatus
@@ -183,7 +185,10 @@ fun FaceEnrollmentScreen(
     var lastQualityIssue by remember { mutableStateOf<QualityIssue?>(QualityIssue.NO_FACE) }
     var liveTone by remember { mutableStateOf(EnrollmentLiveTone.ADJUSTING) }
     var observedSceneLuma by remember { mutableFloatStateOf(128f) }
-    var lightBoostEnabled by remember { mutableStateOf(false) }
+    val autoLightController = remember { AutoLightController() }
+    var lightMode by remember(state.config.defaultLightMode) { mutableStateOf(state.config.defaultLightMode) }
+    var isAutoLightActive by remember { mutableStateOf(false) }
+    var lightBoostEnabled by remember { mutableStateOf(state.config.defaultLightMode == FlashLightMode.ON) }
     val isProcessingSample = remember { AtomicBoolean(false) }
 
     val filledSlots = sampleVectors.map { it != null }
@@ -347,8 +352,18 @@ fun FaceEnrollmentScreen(
             onObservation = { obs ->
                 val crop = obs.alignedFaceBitmap
                 observedSceneLuma = obs.meanLuma
+                val effectiveLight = autoLightController.evaluate(
+                    mode = lightMode,
+                    rawLuma = obs.meanLuma,
+                    timestampMs = obs.timestampMs,
+                    turnOnThresholdLuma = state.config.autoLightThresholdLuma,
+                    isFrontCamera = state.config.useFrontCamera
+                )
+                isAutoLightActive = autoLightController.isAutoBoostActive
+                lightBoostEnabled = effectiveLight
                 if (saving || completed) {
                     crop?.recycle()
+                    obs.antiSpoofContextBitmap?.recycle()
                     return@FaceCameraAnalyzer
                 }
                 liveDetectedBox = obs.normalizedBox
@@ -654,6 +669,8 @@ fun FaceEnrollmentScreen(
                         observedSceneLuma = observedSceneLuma,
                         liveDetectedBox = liveDetectedBox,
                         adaptiveLighting = adaptiveLighting,
+                        lightMode = lightMode,
+                        isAutoLightActive = isAutoLightActive,
                         lightBoostEnabled = lightBoostEnabled,
                         sampleThumbnails = sampleThumbnails,
                         liveTone = liveTone,
@@ -662,8 +679,19 @@ fun FaceEnrollmentScreen(
                         isBengali = isBengali,
                         language = language,
                         onCameraError = { statusError = it },
-                        onToggleLightBoost = { lightBoostEnabled = !lightBoostEnabled },
-                        onSwitchCamera = { adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) } },
+                        onToggleLightBoost = {
+                            autoLightController.onModeChanged()
+                            val next = lightMode.next()
+                            lightMode = next
+                            isAutoLightActive = false
+                            lightBoostEnabled = next == FlashLightMode.ON
+                        },
+                        onSwitchCamera = {
+                            autoLightController.reset()
+                            isAutoLightActive = false
+                            lightBoostEnabled = lightMode == FlashLightMode.ON
+                            adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) }
+                        },
                         onRetakeSlot = ::startRetakeSlot
                     )
                 }

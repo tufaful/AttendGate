@@ -50,7 +50,7 @@ AttendanceStateMachine ──▶ Room v2 Immutable Ledger
 
 ## 2. Hybrid Passive Anti-Spoofing (PAD)
 
-AttendGate **does not** bundle fabricated or dummy ML anti-spoofing weights. Screening works in two layers:
+AttendGate **permanently bundles** an open-source, Apache-2.0 **MiniFASNetV2 (Silent-Face)** `.tflite` model directly inside the APK (`app/src/main/assets/models/anti_spoof_minifasnet.tflite`, `1,850,744` bytes, SHA-256 `4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2`) — **zero runtime or post-install downloads**. Screening works in two layers:
 
 ### A. Built-In Physical Signal Screening (`AntiSpoofAnalyzer`)
 Analyzes a `96×96` aligned face crop directly on-device:
@@ -61,16 +61,17 @@ Analyzes a `96×96` aligned face crop directly on-device:
 | **Straight Border Edges** | Persistent rectangular bezel/printed-photo edge gradients along the `5%–8%` margin. | `RECTANGULAR_BORDER_DETECTED` |
 | **Texture Variance** | Featureless/flat luminance variance (`std < 13.0`, penalty capped at `0.55`). | `FLAT_TEXTURE_REPRINT` |
 
-### B. Optional Pluggable `.tflite` PAD Model (`TfliteAntiSpoofEngine`)
-Administrators can import a real presentation-attack detection model under **Admin → Settings → Anti-Spoofing (Passive Liveness)** (stored in `filesDir/models/antispoof/pad_model.tflite`).
+### B. Bundled `MiniFASNetV2` & Multi-Model Custom PAD Library (`TfliteAntiSpoofEngine` + `AntiSpoofModelCatalog`)
+Administrators can manage PAD models under **Admin → Settings → Anti-Spoofing (Passive Liveness)** with the same multi-model UX as Face Recognition:
 
-- **Supported Formats:** Valid `TFL3` header, file size `50 KB – 50 MB`.
-- **Input Tensor Contract:** `[1, H, W, 3]` (`FLOAT32` normalized to `[0, 1]` or `UINT8`).
-- **Output Tensor Contract:**
+- **Built-In Locked Default (`bundled:minifasnet_v2`):** Permanently packaged `MiniFASNetV2 (Silent-Face)` (`[1, 3, 80, 80]` **NCHW**, raw **`BGR [0–255]`**, **`2.7×` face-centered `CropImage` context crop** preserving phone bezels/paper edges, `[1, 3]` softmax where index `1` = Live). Cannot be deleted.
+- **Custom `.tflite` Models (`filesDir/models/antispoof/custom/`):** Valid `TFL3` header, `50 KB – 50 MB`, SHA-256 deduplicated, with legacy single-model migration.
+- **Supported Input Tensor Contracts:** Both **NHWC `[1, H, W, 3]`** and **NCHW `[1, 3, H, W]`** (`FLOAT32` or `UINT8`), with per-model configurable `PadInputFormat` (`BGR_0_255`, `RGB_0_1`, `RGB_MINUS_ONE_TO_ONE`) and `cropScale` (`1.0× – 3.5×`).
+- **Supported Output Tensor Contracts:**
   - `[1, 1]`: Sigmoid live probability (or raw logit converted via sigmoid).
-  - `[1, 2]`: 2-class softmax (index `1` = live/real, index `0` = spoof — MiniFASNet binary convention).
+  - `[1, 2]`: 2-class softmax (index `1` = live/real, index `0` = spoof).
   - `[1, 3]`: 3-class softmax (index `1` = real face, indices `0`/`2` = spoof — Silent-Face convention).
-- **Hybrid Scoring:** When a custom PAD model is loaded, final live score is **`0.75 × modelLiveScore + 0.25 × signalLiveScore`** compared against `antiSpoofingSensitivity` (range `0.25–0.90`, default `0.55`). Removing the custom model reverts seamlessly to built-in signal screening.
+- **Hybrid Scoring:** When a neural PAD model is loaded (built-in or custom), final live score is **`0.75 × modelLiveScore + 0.25 × signalLiveScore`** compared against `antiSpoofingSensitivity` (range `0.25–0.90`, default `0.55`). Deleting the active custom model automatically reverts to built-in `MiniFASNetV2`. If native TFLite loading fails, screening falls back safely to `BUILTIN_SIGNAL`.
 
 ---
 
@@ -140,3 +141,5 @@ The blended vector is `L2Normalize(0.90 × existing + 0.10 × new)`, re-encrypte
 | `adaptiveTemplateUpdateEnabled` | `false` | Opt-in 10% EMA centroid drift update (**OFF by default**) |
 | `matchThreshold` | `0.58f` | Cosine similarity match threshold (`0.42–0.90`) |
 | `ambiguityMargin` | `0.08f` | Minimum gap between top-2 distinct employees |
+| `defaultLightMode` | `AUTO` | Initial flash/screen fill-light mode on Terminal & Enrollment (`AUTO` / `ON` / `OFF`) |
+| `autoLightThresholdLuma` | `65f` | Turn-ON luma threshold (`30–110`) w/ `70` deadband, `+15` front ring offset, `600 ms` ON / `1500 ms` OFF hold |

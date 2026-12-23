@@ -59,14 +59,16 @@ internal object TerminalFaceProcessor {
         config: TerminalConfig,
         shouldReportNoMatch: () -> Boolean,
         antiSpoofEngine: AntiSpoofEngine? = null,
-        previousBorderlineEmbedding: FloatArray? = null
+        previousBorderlineEmbedding: FloatArray? = null,
+        contextFaceBitmap: Bitmap? = null
     ): FaceRecognitionOutcome {
         val antiSpoofPassed = if (antiSpoofEngine != null && config.antiSpoofingEnabled) {
             when (
                 val spoofCheck = antiSpoofEngine.evaluate(
                     alignedFaceBitmap = crop,
                     sensitivity = config.antiSpoofingSensitivity,
-                    enabled = true
+                    enabled = true,
+                    contextFaceBitmap = contextFaceBitmap
                 )
             ) {
                 is AntiSpoofResult.Spoof -> return FaceRecognitionOutcome.Failed(

@@ -14,6 +14,20 @@ data class CanonicalFaceTransform(
 )
 
 /**
+ * Clamped source-space crop rectangle for context-sensitive anti-spoofing models
+ * (e.g. MiniFASNetV2 / Silent-Face requiring a 2.7x face-centered region).
+ */
+data class ContextCropRect(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    val width: Int get() = (right - left + 1).coerceAtLeast(1)
+    val height: Int get() = (bottom - top + 1).coerceAtLeast(1)
+}
+
+/**
  * 3x3 affine similarity matrix in row-major order compatible with Android `Matrix.setValues`.
  */
 data class SimilarityTransform2D(
@@ -217,6 +231,63 @@ object FaceCropAlignment {
             cropSidePx = max(boxW, boxH) * 1.22f,
             straightenDegrees = roll
         )
+    }
+
+    /**
+     * Computes a Minivision-compatible context crop rectangle scaled by [scale] (default 2.7x)
+     * around the face bounding box center, shifting/clamping inward inside `[0..imageWidth-1]`
+     * and `[0..imageHeight-1]` so spoofing cues (phone bezels, paper edges) are preserved.
+     */
+    fun computeContextCropRect(
+        boxLeft: Float,
+        boxTop: Float,
+        boxRight: Float,
+        boxBottom: Float,
+        imageWidth: Int,
+        imageHeight: Int,
+        scale: Float = 2.7f
+    ): ContextCropRect {
+        val safeW = imageWidth.coerceAtLeast(1)
+        val safeH = imageHeight.coerceAtLeast(1)
+        val maxX = (safeW - 1).toFloat()
+        val maxY = (safeH - 1).toFloat()
+
+        val boxW = (boxRight - boxLeft).coerceAtLeast(1f)
+        val boxH = (boxBottom - boxTop).coerceAtLeast(1f)
+        val effectiveScale = minOf(maxY / boxH, minOf(maxX / boxW, scale.coerceAtLeast(1f)))
+
+        val newWidth = boxW * effectiveScale
+        val newHeight = boxH * effectiveScale
+        val centerX = boxLeft + boxW * 0.5f
+        val centerY = boxTop + boxH * 0.5f
+
+        var leftTopX = centerX - newWidth * 0.5f
+        var leftTopY = centerY - newHeight * 0.5f
+        var rightBottomX = centerX + newWidth * 0.5f
+        var rightBottomY = centerY + newHeight * 0.5f
+
+        if (leftTopX < 0f) {
+            rightBottomX -= leftTopX
+            leftTopX = 0f
+        }
+        if (leftTopY < 0f) {
+            rightBottomY -= leftTopY
+            leftTopY = 0f
+        }
+        if (rightBottomX > maxX) {
+            leftTopX -= (rightBottomX - maxX)
+            rightBottomX = maxX
+        }
+        if (rightBottomY > maxY) {
+            leftTopY -= (rightBottomY - maxY)
+            rightBottomY = maxY
+        }
+
+        val l = leftTopX.toInt().coerceIn(0, safeW - 1)
+        val t = leftTopY.toInt().coerceIn(0, safeH - 1)
+        val r = rightBottomX.toInt().coerceIn(l, safeW - 1)
+        val b = rightBottomY.toInt().coerceIn(t, safeH - 1)
+        return ContextCropRect(left = l, top = t, right = r, bottom = b)
     }
 
     private data class Quad(val a: Float, val b: Float, val c: Float, val d: Float)

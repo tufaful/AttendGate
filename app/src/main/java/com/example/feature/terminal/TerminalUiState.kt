@@ -3,6 +3,7 @@ package com.example.feature.terminal
 import android.graphics.RectF
 import com.example.core.biometric.ModelInfo
 import com.example.core.biometric.QualityIssue
+import com.example.core.camera.FlashLightMode
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.PunchEventEntity
 import com.example.core.database.TerminalState
@@ -61,6 +62,8 @@ data class TerminalUiState(
     val detectedBox: RectF? = null,
     val livenessProgress: Float = 0f,
     val observedSceneLuma: Float = 128f,
+    val lightMode: FlashLightMode = FlashLightMode.AUTO,
+    val isAutoLightActive: Boolean = false,
     val lightBoostEnabled: Boolean = false,
     val modelInfo: ModelInfo = ModelInfo(isAvailable = false),
     val enrolledTemplateCount: Int = 0,

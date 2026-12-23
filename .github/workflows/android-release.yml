@@ -58,7 +58,11 @@ jobs:
             echo "::error::Bundled default model app/src/main/assets/models/facenet_512.tflite is missing or empty."
             exit 1
           }
-          echo "Verified applicationId, namespace, minSdk, and bundled facenet_512.tflite."
+          test -s app/src/main/assets/models/anti_spoof_minifasnet.tflite || {
+            echo "::error::Bundled default PAD model app/src/main/assets/models/anti_spoof_minifasnet.tflite is missing or empty."
+            exit 1
+          }
+          echo "Verified applicationId, namespace, minSdk, and bundled facenet_512.tflite + anti_spoof_minifasnet.tflite."
 
       - name: Prepare debug keystore
         shell: bash

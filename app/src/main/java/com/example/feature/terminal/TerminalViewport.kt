@@ -27,10 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +58,7 @@ import com.example.R
 import com.example.core.biometric.QualityIssue
 import com.example.core.camera.CameraPreviewSurface
 import com.example.core.camera.FaceCameraAnalyzer
+import com.example.core.camera.FlashLightModeButton
 import com.example.core.camera.ScreenFillLightOverlay
 import com.example.core.database.TerminalState
 import com.example.core.designsystem.LocalTerminalStatusColors
@@ -281,23 +280,13 @@ internal fun BiometricViewportCard(
                         }
                     }
                     if (state.hasCameraPermission) {
-                        IconButton(
-                            onClick = onToggleLightBoost,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (state.lightBoostEnabled) statusColors.warning.copy(alpha = 0.90f)
-                                    else Color(0x990B1322)
-                                )
-                                .testTag("toggle_light_boost_button")
-                        ) {
-                            Icon(
-                                imageVector = if (state.lightBoostEnabled) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                                contentDescription = if (language == AppLanguage.BENGALI) "আলো বাড়ান" else "Toggle Light Boost",
-                                tint = if (state.lightBoostEnabled) Color(0xFF0B1322) else Color.White
-                            )
-                        }
+                        FlashLightModeButton(
+                            mode = state.lightMode,
+                            isAutoBoostActive = state.isAutoLightActive,
+                            isBengali = language == AppLanguage.BENGALI,
+                            testTag = "toggle_light_boost_button",
+                            onClick = onToggleLightBoost
+                        )
                         IconButton(
                             onClick = onToggleLens,
                             modifier = Modifier

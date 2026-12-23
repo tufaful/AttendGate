@@ -140,6 +140,7 @@ fun TerminalScreen(
                 prefilterThresholds = viewModel::currentQualityThresholds,
                 shouldExtractCrop = viewModel::shouldExtractCropForFrame,
                 deferLightingNormalization = true,
+                extractAntiSpoofContextCrop = true,
                 onObservation = viewModel::onFaceObservation,
                 onAnalyzerError = viewModel::onCameraError
             )

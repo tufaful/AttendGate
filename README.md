@@ -11,7 +11,7 @@
 [![Offline First](https://img.shields.io/badge/Storage-100%25%20Offline%20Room%20v2-06B6D4?style=for-the-badge)](https://github.com/tufaful/AttendGate)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-F59E0B?style=for-the-badge)](https://github.com/tufaful/AttendGate/blob/main/LICENSE)
 
-Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **720p ML Kit + 5-point Umeyama alignment**, **on-device FaceNet 512 with GPU acceleration & CPU fallback**, **hybrid passive anti-spoofing (pluggable PAD `.tflite` + signal screening)**, **multi-pose template storage**, **USB OTG fingerprint & Admin Assist fallbacks**, **full-screen dark-glow confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
+Turn any Android phone or tablet into a wall-mounted biometric timeclock—with **720p ML Kit + 5-point Umeyama alignment**, **on-device FaceNet 512 with GPU acceleration & CPU fallback**, **permanently bundled MiniFASNetV2 (Silent-Face) passive anti-spoofing + custom PAD library**, **auto/on/off flash & screen fill-light (default Auto)**, **multi-pose template storage**, **USB OTG fingerprint & Admin Assist fallbacks**, **full-screen dark-glow confirmation**, **encrypted backups**, and **ERP/ZKTeco payroll exports**.
 
 *Zero cloud servers. Zero API keys. Zero recurring fees. Complete data ownership on-device.*
 
@@ -26,11 +26,11 @@ Turn any Android phone or tablet into a wall-mounted biometric timeclock—with 
 | Pillar | What AttendGate Delivers |
 | :--- | :--- |
 | **Next-Gen On-Device Face AI** | 720p CameraX analysis, **5-point Umeyama similarity alignment** (with 2-point fallback), `96×96` core sharpness, occlusion detection (masks/dark glasses), built-in `FaceNet 512` (`160×160 → 512-dim`), and **LiteRT GPU delegate with automatic CPU fallback**. |
-| **Hybrid Anti-Spoofing (PAD)** | Built-in physical signal screening (screen moiré reversals, specular glare, straight bezel borders, flat texture reprints) **plus** optional pluggable `.tflite` PAD models (MiniFASNet / Silent-Face). |
+| **Hybrid Anti-Spoofing (PAD)** | **Permanently bundled Apache-2.0 `MiniFASNetV2 (Silent-Face)`** (`~1.85 MB`, zero later downloads, locked default) + **75% neural / 25% physical signal screening**, plus a **multi-model custom `.tflite` PAD library**. |
 | **Multi-Template & Safe Adaptation** | Strict 4-step **pose-gated enrollment** (`FRONT`, `LEFT`, `RIGHT`, `FINAL`) with Review & Tap-to-Retake; stores `1 CENTROID + 4 POSE_SUBTEMPLATE` rows (Room v2) with backward compatibility for legacy single templates and **opt-in EMA auto-update (default OFF)**. |
 | **Multi-Modal Fallbacks** | USB OTG fingerprint reader, rate-limited employee credentials/security guards, and auditable Admin Assist corrections. |
 | **Kiosk-Grade Confirmation** | Full-screen dark-glow confirmation overlays for Success & Duplicate punches; unobstructed compact HUD card for Failures (including occlusion & anti-spoof alerts). |
-| **Smart Standby & Feedback** | Auto-sleep standby dashboard with motion/proximity wake, front ring-light fill boost, and bilingual **English & Bengali (বাংলা)** audio + haptics. |
+| **Smart Standby & Auto Light** | Auto-sleep standby dashboard with motion/proximity wake, **3-mode `AUTO / ON / OFF` flash & screen fill-light (default `AUTO` with rolling-luma hysteresis)** on both Terminal & Enrollment, and bilingual **English & Bengali (বাংলা)** audio + haptics. |
 | **Enterprise Controls** | Overnight & day shifts, immutable punch ledger, corrections queue, 4-role RBAC, Keystore AES encryption, and Android Lock Task Kiosk Mode. |
 | **Payroll & Disaster Recovery** | 8 analytical reports, CSV/Excel/PDF, ZKTeco `1_attlog.dat`, ERP CSV feeds, and AES-GCM encrypted `.agmaster` full-terminal backups. |
 
@@ -48,7 +48,7 @@ Designed to be read effortlessly from across a busy office lobby or factory floo
 ### Smart Standby, Low-Light Fill Boost & Bilingual Feedback
 - **Power-Saving Standby Dashboard:** Automatically turns off the camera after an idle timeout (`5–30s` presets, `5–60s` range, default `10s`) and displays a high-contrast clock dashboard.
 - **Hands-Free Wake:** Uses device motion and debounced proximity sensors (supporting both binary and analog ranges with sticky-near & flicker guards) to wake the camera as an employee approaches, or wakes immediately on screen tap.
-- **Low-Light Ring Fill & Torch:** Toggling light boost activates a thick, soft warm-white ring-light border with automatic brightness boost for front-camera capture (both Terminal and Face Enrollment) or enables the rear LED torch.
+- **Auto / On / Off Flash & Screen Fill-Light:** Defaults to **`AUTO`** on both **Terminal** and **Face Enrollment**. Rolling frame luminance (`meanLuma`) with hysteresis (`< 65` ON after `600 ms`, `> 135` OFF after `1500 ms`, plus `+15` front ring-light offset) automatically engages the warm-white screen fill-light or rear LED torch in low light without flickering. Users can cycle `AUTO → ON → OFF → AUTO` anytime, and admins can tune the default mode and threshold in Settings.
 - **Custom Backdrops:** Choose from 4 built-in themes (**Azure**, **Emerald**, **Slate**, **Amethyst**) or select a corporate wallpaper via the zero-permission Android Photo Picker.
 - **Privacy-First Voice, Tone & Haptics:** Bilingual offline TTS (`0.8×–1.3×` speed) uses short status-only prompts (`"Thank you."` / `"ধন্যবাদ।"`, `"Duplicate punch."` / `"ডুপ্লিকেট পাঞ্চ।"`, `"Please try again."` / `"আবার চেষ্টা করুন।"`, spoken once per duplicate event), independent acoustic beep tones even when voice is muted, and distinct vibration patterns on failure and duplicate punches only.
 
@@ -66,7 +66,7 @@ Live CameraX Frame (1280×720, STRATEGY_KEEP_ONLY_LATEST)
    ├─▶ Adaptive Lighting Normalization (low-light & glare compensation)
    ├─▶ Quality Gate: geometry, 96×96 core Laplacian sharpness & occlusion check
    ├─▶ Active Liveness Check (natural blink or fast micro-parallax motion)
-   ├─▶ Hybrid Passive Anti-Spoofing (optional PAD .tflite 75% + signal check 25%)
+   ├─▶ Hybrid Passive Anti-Spoofing (bundled MiniFASNetV2 / custom PAD .tflite 75% + signal check 25%)
    ├─▶ LiteRT Embedding Inference (GPU Delegate w/ auto CPU fallback)
    ├─▶ Fast Pre-Normalized Dot-Product + Best-of-N Per-Employee Matching
    ├─▶ Borderline Double-Frame Averaging (±0.04 band around matchThreshold)
@@ -83,7 +83,7 @@ Live CameraX Frame (1280×720, STRATEGY_KEEP_ONLY_LATEST)
 ### Hardware Acceleration, Anti-Spoofing & Adaptation Controls (`Admin → Settings`)
 - **Hardware Acceleration (`Biometric & Liveness Policy`):** Switch between **Auto GPU/CPU** (default — uses `litert-gpu:1.4.0` and automatically falls back to CPU if unsupported) and **CPU Only**, with a live active backend badge (`GPU`, `CPU`, or `CPU Fallback`).
 - **Face Recognition Model Library:** Permanent built-in **`FaceNet 512`** (`assets/models/facenet_512.tflite`, never deletable) plus import/switch support for custom `.tflite` models (`100 KB – 150 MB`, input `[1, H, W, 3]`, output `[1, 64..2048]`) with SHA-256 verification and conflict warnings before switching. Supports `[-1, 1]`, `[0, 1]`, and `FaceNet Whitening` pixel normalization.
-- **Anti-Spoofing (Passive Liveness):** Enable/disable screening, tune sensitivity (`0.25–0.90`, default `0.55`), and optionally import/remove a custom `.tflite` PAD model (MiniFASNet / Silent-Face, input `[1, H, W, 3]`, output `[1, 1..3]`, `50 KB – 50 MB`) for hybrid **75% neural + 25% signal** screening. Without a custom PAD model, built-in physical screening runs automatically with zero bundled fake weights.
+- **Anti-Spoofing (Passive Liveness) Model Library:** Permanently ships **Apache-2.0 `MiniFASNetV2 (Silent-Face)`** (`assets/models/anti_spoof_minifasnet.tflite`, `~1.85 MB`, `[1, 3, 80, 80]` NCHW `BGR [0–255]` with `2.7×` context crop, locked non-deletable default, zero runtime downloads). Mirrors the Face Recognition model library so admins can import, switch, configure preprocessing (`BGR [0–255]`, `RGB [0–1]`, `RGB [-1..1]`, and crop scale), and remove custom `.tflite` PAD models (`NHWC` or `NCHW`, outputs `[1, 1..3]`, `50 KB – 50 MB`, SHA-256 deduplicated) with automatic fallback to built-in MiniFASNetV2 on delete. Runs **75% neural PAD + 25% physical signal** screening with sensitivity `0.25–0.90` (default `0.55`).
 - **Occlusion & Borderline Verification:** Dedicated toggles for **Occlusion Detection** (mask / dark sunglasses) and **Borderline Double-Frame Confirmation** (`±0.04` band around `matchThreshold`).
 - **Adaptive Template Auto-Update (Default OFF):** Opt-in Exponential Moving Average (**10% new / 90% existing**) update to the centroid template only when liveness **and** anti-spoofing pass with **≥85% confidence**, **≥14% margin to second employee**, and a **≥24-hour cooldown**—always audit-logged as `FACE_TEMPLATE_ADAPTED`. Pose sub-templates remain untouched.
 
@@ -150,13 +150,14 @@ Live CameraX Frame (1280×720, STRATEGY_KEEP_ONLY_LATEST)
 ```text
 app/src/main/
 ├── assets/models/
-│   └── facenet_512.tflite          # Permanent built-in FaceNet 512 model
+│   ├── facenet_512.tflite          # Permanent built-in FaceNet 512 recognition model
+│   └── anti_spoof_minifasnet.tflite # Permanent built-in MiniFASNetV2 (Silent-Face) PAD model
 └── java/com/example/
     ├── core/
     │   ├── audio/                  # Bilingual TTS, acoustic beep tones & failure/duplicate haptics
-    │   ├── biometric/              # LiteRT GPU/CPU library, 5-pt Umeyama alignment, lighting, 96×96 quality,
-    │   │                           # occlusion, hybrid AntiSpoofEngine & analyzer, liveness, matcher, USB FP
-    │   ├── camera/                 # 720p CameraX preview, safe teardown analyzer & ScreenFillLightOverlay
+    │   ├── biometric/              # LiteRT GPU/CPU libraries, AntiSpoofModelCatalog, 5-pt Umeyama & 2.7× context crop,
+    │   │                           # lighting, 96×96 quality, occlusion, hybrid AntiSpoofEngine, liveness, matcher, USB FP
+    │   ├── camera/                 # 720p CameraX preview, AutoLightController, FlashLightModeButton & fill-light overlay
     │   ├── common/                 # TimeProvider & wall-clock drift guard
     │   ├── database/               # Room v2 database, MIGRATION_1_2, entities, DAOs & pose/sample enums
     │   ├── designsystem/           # Dark industrial M3 color tokens, theme & typography
@@ -206,13 +207,13 @@ cd AttendGate
 
 ### Automated GitHub Actions CI & Signed Releases
 The workflow in `.github/workflows/android-release.yml` handles continuous verification and automated releases:
-- **Every Push / PR to `main`:** Verifies app identity (`com.tufaful.attendgate`, `namespace = "com.example"`, `minSdk = 24`) and bundled `facenet_512.tflite`, runs `:app:testDebugUnitTest` (with automatic offline Robolectric SDK sync via `syncRobolectricDeps`), runs `:app:lintVitalRelease`, builds `:app:assembleDebug`, verifies the debug signature via `apksigner` (`minSdk 24`), and uploads test reports and debug APK artifacts.
+- **Every Push / PR to `main`:** Verifies app identity (`com.tufaful.attendgate`, `namespace = "com.example"`, `minSdk = 24`) and both bundled models (`facenet_512.tflite` and `anti_spoof_minifasnet.tflite`), runs `:app:testDebugUnitTest` (with automatic offline Robolectric SDK sync via `syncRobolectricDeps`), runs `:app:lintVitalRelease`, builds `:app:assembleDebug`, verifies the debug signature via `apksigner` (`minSdk 24`), and uploads test reports and debug APK artifacts.
 - **Production Release Tags (`vMAJOR.MINOR.PATCH` or `VMAJOR.MINOR.PATCH`):** Publishing a semantic tag (e.g., `v1.1.0`) resolves `versionName`/`versionCode`, decodes the production signing keystore from repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, alias `upload`), builds `:app:assembleRelease`, verifies the non-debug production signature via `apksigner`, generates a SHA-256 digest, and attaches `AttendGate-vX.Y.Z-release.apk` and `.sha256` to the GitHub Release.
 
 ### Test Coverage Highlights
-`./gradlew :app:testDebugUnitTest` executes **11 test suites (73 passing tests)** covering:
-- **`BiometricUpgradesTest` (8):** 5-point Umeyama alignment (recovery, mirrored eyes, degenerate fallback), `96×96` core sharpness, occlusion detection (dark glasses & blue mask), physical anti-spoofing (moiré, glare, flat reprints vs. natural texture), pre-normalized multi-template best-of-N matching, embedding averaging, EMA blending, default-OFF adaptive config, and emulator/software GPU runtime filtering.
-- **`BiometricUpgradesRobolectricTest` (4):** Room `MIGRATION_1_2` legacy preservation, multi-template enrollment (`1 CENTROID + 4 POSE_SUBTEMPLATE`), all adaptive EMA safety gates & 24h cooldown, borderline double-frame confirmation, and anti-spoofing short-circuiting.
+`./gradlew :app:testDebugUnitTest` executes **11 test suites (80 passing tests)** covering:
+- **`BiometricUpgradesTest` (12):** 5-point Umeyama alignment (recovery, mirrored eyes, degenerate fallback), `2.7×` context crop shifting/clamping, `96×96` core sharpness, occlusion detection (dark glasses & blue mask), physical anti-spoofing (moiré, glare, flat reprints vs. natural texture), NHWC/NCHW PAD tensor spec validation, `BGR_0_255`/`RGB_0_1`/`RGB_-1..1` pixel encoding, `AutoLightController` hysteresis & front ring offset, pre-normalized multi-template best-of-N matching, embedding averaging, EMA blending, default-OFF adaptive config, and emulator/software GPU runtime filtering.
+- **`BiometricUpgradesRobolectricTest` (7):** Room `MIGRATION_1_2` legacy preservation, multi-template enrollment (`1 CENTROID + 4 POSE_SUBTEMPLATE`), all adaptive EMA safety gates & 24h cooldown, borderline double-frame confirmation, anti-spoofing short-circuiting, bundled `MiniFASNetV2` asset size/`TFL3`/SHA-256 verification, PAD catalog streaming validation/persistence, locked default non-deletable behavior, safe JVM signal fallback, and DataStore `AUTO` light defaults.
 - **Core Suites (61):** `AttendanceStateMachineTest` (7), `BiometricAndSecurityTest` (17), `ContinuousFaceSessionTrackerTest` (7), `ExampleRobolectricTest` (6), `ExampleUnitTest` (1), `MasterBackupTest` (3), `PunchModeAndErpExportTest` (9), `StandbyMotionWakeTest` (7), and `VoiceFeedbackTest` (4).
 
 ---
