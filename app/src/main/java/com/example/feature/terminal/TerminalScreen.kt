@@ -297,6 +297,7 @@ fun TerminalScreen(
                 )
                 is TerminalResultBanner.Duplicate -> FullScreenDuplicateOverlay(
                     banner = banner,
+                    zoneId = zoneId,
                     onDismiss = viewModel::dismissBannerNow
                 )
                 else -> Unit

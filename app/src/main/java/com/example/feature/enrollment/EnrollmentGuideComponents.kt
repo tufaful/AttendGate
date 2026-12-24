@@ -285,7 +285,7 @@ fun EnrollmentSamplePreviewStrip(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color(0x8807101E)),
+                                            .background(Color(0x880F1114)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -302,7 +302,7 @@ fun EnrollmentSamplePreviewStrip(
                                             .padding(4.dp)
                                             .size(18.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xCC06110C)),
+                                            .background(Color(0xCC0F1114)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -314,8 +314,8 @@ fun EnrollmentSamplePreviewStrip(
                                     }
                                     if (canTapRetake) {
                                         Surface(
-                                            color = Color(0xCC0B1322),
-                                            shape = RoundedCornerShape(100.dp),
+                                            color = Color(0xCC15181E),
+                                            shape = RoundedCornerShape(4.dp),
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .padding(bottom = 4.dp)
@@ -580,9 +580,8 @@ private fun QualityStatusChip(
 ) {
     val tint = if (isPositive) verifiedColor else warningColor
     Surface(
-        color = tint.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+        color = tint.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(6.dp),
         modifier = modifier
     ) {
         Row(

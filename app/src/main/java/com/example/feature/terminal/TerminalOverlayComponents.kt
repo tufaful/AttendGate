@@ -2,10 +2,6 @@ package com.example.feature.terminal
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,14 +38,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -61,7 +54,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.core.database.PunchEventType
 import com.example.core.database.TerminalState
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
@@ -129,29 +121,32 @@ internal fun FloatingFailureBanner(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = statusColors.dangerContainer.copy(alpha = 0.94f),
-        border = BorderStroke(1.5.dp, statusColors.danger.copy(alpha = 0.88f)),
-        shadowElevation = 10.dp,
+        shape = RoundedCornerShape(10.dp),
+        color = statusColors.dangerContainer,
+        shadowElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onDismiss)
             .testTag("floating_punch_failure_card")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .height(IntrinsicSize.Min)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(statusColors.danger.copy(alpha = 0.18f))
-                    .border(1.5.dp, statusColors.danger, CircleShape),
-                contentAlignment = Alignment.Center
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(statusColors.danger)
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = if (banner.code.startsWith("FINGERPRINT")) Icons.Filled.Fingerprint else Icons.Filled.ErrorOutline,
@@ -159,43 +154,47 @@ internal fun FloatingFailureBanner(
                     tint = statusColors.danger,
                     modifier = Modifier.size(24.dp)
                 )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = statusColors.danger
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f)
-                )
-                if (diagnosticLine != null) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = headline,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColors.dangerOnContainer
+                    )
+                    if (diagnosticLine != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = diagnosticLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusColors.dangerOnContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("failure_diagnostic_score")
+                        )
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = diagnosticLine,
+                        text = strings.tapAnywhereToDismiss,
                         style = MaterialTheme.typography.labelSmall,
-                        color = statusColors.dangerOnContainer.copy(alpha = 0.85f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("failure_diagnostic_score")
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = strings.tapAnywhereToDismiss,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
 }
 
+/**
+ * Clean high-contrast kiosk result backdrop with a solid 5.dp top status bar —
+ * replaces double radial neon glows with authentic hardware-terminal restraint.
+ */
 @Composable
 internal fun FullScreenDarkGlowContainer(
     accentColor: Color,
@@ -209,47 +208,18 @@ internal fun FullScreenDarkGlowContainer(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(baseDark.copy(alpha = 0.96f))
-            .drawBehind {
-                val landscape = size.width >= size.height && size.width >= 600.dp.toPx()
-                val glowCenter = if (landscape) {
-                    Offset(size.width * 0.28f, size.height * 0.48f)
-                } else {
-                    Offset(size.width * 0.5f, size.height * 0.28f)
-                }
-                val primaryRadius = size.maxDimension * 0.72f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = 0.28f),
-                            accentColor.copy(alpha = 0.10f),
-                            Color.Transparent
-                        ),
-                        center = glowCenter,
-                        radius = primaryRadius
-                    ),
-                    radius = primaryRadius,
-                    center = glowCenter
-                )
-                val bottomCenter = Offset(size.width * 0.5f, size.height * 1.05f)
-                val bottomRadius = size.maxDimension * 0.55f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = 0.14f),
-                            Color.Transparent
-                        ),
-                        center = bottomCenter,
-                        radius = bottomRadius
-                    ),
-                    radius = bottomRadius,
-                    center = bottomCenter
-                )
-            }
+            .background(baseDark)
             .clickable(onClick = onDismiss)
             .testTag(testTagName)
     ) {
         val isLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .background(accentColor)
+                .align(Alignment.TopCenter)
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -276,7 +246,7 @@ internal fun FullScreenOverlayBodyLayout(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = if (isLandscape) 820.dp else 520.dp),
+            .widthIn(max = if (isLandscape) 820.dp else 500.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -297,10 +267,10 @@ internal fun FullScreenOverlayBodyLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(32.dp)
                 ) {
-                    Box(modifier = Modifier.weight(0.42f), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.weight(0.40f), contentAlignment = Alignment.Center) {
                         avatarBlock()
                     }
-                    Box(modifier = Modifier.weight(0.58f), contentAlignment = Alignment.CenterStart) {
+                    Box(modifier = Modifier.weight(0.60f), contentAlignment = Alignment.CenterStart) {
                         detailsBlock()
                     }
                 }
@@ -310,7 +280,7 @@ internal fun FullScreenOverlayBodyLayout(
                         .fillMaxWidth()
                         .padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(22.dp)
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     avatarBlock()
                     detailsBlock()
@@ -334,7 +304,7 @@ internal fun FullScreenOverlayBodyLayout(
             Text(
                 text = LocalAppStrings.current.tapAnywhereToDismiss,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }
@@ -346,32 +316,32 @@ internal fun StatusHeaderPill(
     label: String,
     accentColor: Color
 ) {
-    Surface(
-        shape = RoundedCornerShape(100.dp),
-        color = accentColor.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = accentColor
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(accentColor)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = accentColor
+        )
     }
 }
 
+/**
+ * Dignified portrait frame with solid ring and crisp corner status badge
+ * (replaces pulsing halo ring animation).
+ */
 @Composable
 internal fun GlowingPortraitAvatar(
     photoUri: String?,
@@ -380,34 +350,16 @@ internal fun GlowingPortraitAvatar(
     badgeIcon: ImageVector,
     avatarSize: Dp
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "avatar_halo")
-    val haloAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.18f,
-        targetValue = 0.42f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "halo_alpha"
-    )
-
     Box(
-        modifier = Modifier.size(avatarSize + 34.dp),
+        modifier = Modifier.size(avatarSize + 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(avatarSize + 30.dp)
-                .clip(CircleShape)
-                .background(accentColor.copy(alpha = haloAlpha * 0.45f))
-                .border(1.dp, accentColor.copy(alpha = haloAlpha), CircleShape)
-        )
-        Box(
-            modifier = Modifier
                 .size(avatarSize)
                 .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.14f))
-                .border(3.dp, accentColor, CircleShape),
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(2.5.dp, accentColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (!photoUri.isNullOrBlank()) {
@@ -422,15 +374,15 @@ internal fun GlowingPortraitAvatar(
                     imageVector = fallbackIcon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(avatarSize * 0.48f)
+                    modifier = Modifier.size(avatarSize * 0.44f)
                 )
             }
         }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 10.dp, bottom = 10.dp)
-                .size(38.dp)
+                .padding(end = 2.dp, bottom = 2.dp)
+                .size(34.dp)
                 .clip(CircleShape)
                 .background(accentColor)
                 .border(3.dp, MaterialTheme.colorScheme.background, CircleShape),
@@ -440,7 +392,7 @@ internal fun GlowingPortraitAvatar(
                 imageVector = badgeIcon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -467,16 +419,15 @@ private fun AutoHideCountdownBar(
 
     Box(
         modifier = modifier
-            .height(5.dp)
-            .clip(RoundedCornerShape(100.dp))
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            .height(3.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .testTag("overlay_countdown_bar")
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(progress.value.coerceIn(0f, 1f))
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(100.dp))
                 .background(accentColor)
         )
     }
@@ -491,9 +442,8 @@ internal fun OverlayNoticeStrip(
     tag: String? = null
 ) {
     Surface(
-        color = tint.copy(alpha = 0.16f),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.5f)),
+        color = tint.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .let { base -> if (tag != null) base.testTag(tag) else base }
@@ -501,7 +451,7 @@ internal fun OverlayNoticeStrip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
             Text(
@@ -517,23 +467,19 @@ internal fun OverlayNoticeStrip(
 
 @Composable
 internal fun MetaPill(icon: ImageVector, label: String, color: Color) {
-    Surface(
-        color = color.copy(alpha = 0.16f),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+    Row(
+        modifier = Modifier
+            .background(color.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
     }
 }
 

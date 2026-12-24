@@ -80,16 +80,18 @@ class MainActivity : ComponentActivity() {
                     }
 
                     composable(AppRoutes.ADMIN_AUTH) {
-                        AdminAuthScreen(
-                            viewModel = adminViewModel,
-                            onBackToTerminal = { navController.popBackStack() },
-                            onAuthenticated = {
-                                navController.navigate(AppRoutes.ADMIN_CONSOLE) {
-                                    popUpTo(AppRoutes.ADMIN_AUTH) { inclusive = true }
-                                    launchSingleTop = true
+                        AttendGateTheme(language = config.language, darkTheme = false) {
+                            AdminAuthScreen(
+                                viewModel = adminViewModel,
+                                onBackToTerminal = { navController.popBackStack() },
+                                onAuthenticated = {
+                                    navController.navigate(AppRoutes.ADMIN_CONSOLE) {
+                                        popUpTo(AppRoutes.ADMIN_AUTH) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
 
                     composable(AppRoutes.ADMIN_CONSOLE) {
@@ -99,18 +101,20 @@ class MainActivity : ComponentActivity() {
                                 navController.popBackStack(AppRoutes.TERMINAL, inclusive = false)
                             }
                         }
-                        AdminShellScreen(
-                            viewModel = adminViewModel,
-                            onExitAdmin = {
-                                terminalViewModel.refreshModelStatus()
-                                navController.popBackStack(AppRoutes.TERMINAL, inclusive = false)
-                            },
-                            onOpenEnrollment = { employee ->
-                                navController.navigate(AppRoutes.faceEnrollment(employee.id))
-                            },
-                            onStartLockTask = { enterLockTaskSafely(config.language) },
-                            onStopLockTask = { exitLockTaskSafely() }
-                        )
+                        AttendGateTheme(language = config.language, darkTheme = false) {
+                            AdminShellScreen(
+                                viewModel = adminViewModel,
+                                onExitAdmin = {
+                                    terminalViewModel.refreshModelStatus()
+                                    navController.popBackStack(AppRoutes.TERMINAL, inclusive = false)
+                                },
+                                onOpenEnrollment = { employee ->
+                                    navController.navigate(AppRoutes.faceEnrollment(employee.id))
+                                },
+                                onStartLockTask = { enterLockTaskSafely(config.language) },
+                                onStopLockTask = { exitLockTaskSafely() }
+                            )
+                        }
                     }
 
                     composable(
@@ -121,14 +125,16 @@ class MainActivity : ComponentActivity() {
                         val adminState by adminViewModel.uiState.collectAsStateWithLifecycle()
                         val employee = adminState.employees.firstOrNull { it.id == employeeId }
                         if (employee != null && adminState.currentAdmin != null) {
-                            FaceEnrollmentScreen(
-                                employee = employee,
-                                adminViewModel = adminViewModel,
-                                embeddingEngine = container.faceEmbeddingEngine,
-                                onBack = {
-                                    navController.popBackStack(AppRoutes.FACE_ENROLLMENT, inclusive = true)
-                                }
-                            )
+                            AttendGateTheme(language = config.language, darkTheme = true) {
+                                FaceEnrollmentScreen(
+                                    employee = employee,
+                                    adminViewModel = adminViewModel,
+                                    embeddingEngine = container.faceEmbeddingEngine,
+                                    onBack = {
+                                        navController.popBackStack(AppRoutes.FACE_ENROLLMENT, inclusive = true)
+                                    }
+                                )
+                            }
                         } else {
                             LaunchedEffect(Unit) {
                                 navController.popBackStack(AppRoutes.FACE_ENROLLMENT, inclusive = true)

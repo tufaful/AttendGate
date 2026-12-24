@@ -161,7 +161,7 @@ fun EmployeesTab(
                     Text(if (isBn) "নাম, আইডি বা বিভাগ খুঁজুন…" else "Search name, ID, department…")
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
@@ -205,19 +205,19 @@ fun EmployeesTab(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.id }) { emp ->
                         val isEnrolled = emp.id in state.enrolledEmployeeIds
                         val isActive = emp.status == EmploymentStatus.ACTIVE.name
                         val hasFp = !emp.fingerprintTemplateHash.isNullOrEmpty() && emp.fingerprintEnabled
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, statusColors.borderSubtle),
+                            border = BorderStroke(0.5.dp, statusColors.borderSubtle),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelectEmployee(emp) }
                         ) {
                             Column(
@@ -227,14 +227,9 @@ fun EmployeesTab(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
-                                            .size(50.dp)
+                                            .size(46.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .border(
-                                                1.5.dp,
-                                                if (isEnrolled) statusColors.verified else statusColors.border,
-                                                CircleShape
-                                            ),
+                                            .background(MaterialTheme.colorScheme.surfaceContainer),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!emp.photoUri.isNullOrBlank()) {
@@ -248,7 +243,7 @@ fun EmployeesTab(
                                             Icon(
                                                 imageVector = Icons.Filled.Person,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }

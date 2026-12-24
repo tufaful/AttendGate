@@ -41,18 +41,18 @@ fun FlashLightModeButton(
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            effectivelyLit -> statusColors.warning.copy(alpha = 0.92f)
-            mode == FlashLightMode.AUTO -> Color(0xBB101B2E)
-            else -> Color(0x990B1322)
+            effectivelyLit -> statusColors.warning
+            mode == FlashLightMode.AUTO -> Color(0xCC171A1F)
+            else -> Color(0xB314171B)
         },
         animationSpec = spring(),
         label = "flash_mode_bg"
     )
     val iconTint by animateColorAsState(
         targetValue = when {
-            effectivelyLit -> Color(0xFF0B1322)
+            effectivelyLit -> Color(0xFF0F1114)
             mode == FlashLightMode.AUTO -> statusColors.warning
-            else -> Color.White.copy(alpha = 0.85f)
+            else -> Color.White.copy(alpha = 0.88f)
         },
         animationSpec = spring(),
         label = "flash_mode_tint"
@@ -60,9 +60,9 @@ fun FlashLightModeButton(
     val borderColor by animateColorAsState(
         targetValue = when {
             effectivelyLit -> statusColors.warning
-            mode == FlashLightMode.AUTO -> statusColors.warning.copy(alpha = 0.72f)
+            mode == FlashLightMode.AUTO -> statusColors.warning.copy(alpha = 0.65f)
             showSubtleBorderWhenOff -> statusColors.border
-            else -> Color.Transparent
+            else -> Color.White.copy(alpha = 0.16f)
         },
         animationSpec = spring(),
         label = "flash_mode_border"

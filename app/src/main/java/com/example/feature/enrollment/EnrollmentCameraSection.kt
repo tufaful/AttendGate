@@ -95,8 +95,8 @@ internal fun EnrollmentEmployeeHeaderCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, statusColors.border),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.5.dp, statusColors.borderSubtle),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -200,13 +200,13 @@ internal fun EnrollmentCameraViewport(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF040810),
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF0A0C0F),
             border = if (fillLightActive) {
                 null
             } else {
                 BorderStroke(
-                    width = 2.dp,
+                    width = 1.5.dp,
                     color = when {
                         isReviewing -> statusColors.verified
                         capturing -> MaterialTheme.colorScheme.primary
@@ -217,7 +217,7 @@ internal fun EnrollmentCameraViewport(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(420.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .testTag("enrollment_camera_viewport")
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -239,10 +239,10 @@ internal fun EnrollmentCameraViewport(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0x99070D17),
+                                    Color(0x9E0F1114),
                                     Color.Transparent,
                                     Color.Transparent,
-                                    Color(0xCC070D17)
+                                    Color(0xC20F1114)
                                 )
                             )
                         )
@@ -257,8 +257,8 @@ internal fun EnrollmentCameraViewport(
                 )
                 ScreenFillLightOverlay(
                     active = fillLightActive,
-                    outerCornerRadius = 22.dp,
-                    innerCornerRadius = 24.dp,
+                    outerCornerRadius = 12.dp,
+                    innerCornerRadius = 18.dp,
                     minThickness = 18.dp,
                     maxThickness = 28.dp,
                     thicknessFraction = 0.075f
@@ -273,14 +273,14 @@ internal fun EnrollmentCameraViewport(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(100.dp),
-                        color = Color(0xCC0B1322),
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xCC15181E),
                         border = BorderStroke(
-                            1.dp,
+                            0.5.dp,
                             when {
-                                isReviewing -> statusColors.verified.copy(alpha = 0.75f)
-                                capturing -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                                else -> statusColors.border
+                                isReviewing -> statusColors.verified.copy(alpha = 0.7f)
+                                capturing -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                else -> Color.White.copy(alpha = 0.16f)
                             }
                         )
                     ) {
@@ -288,7 +288,7 @@ internal fun EnrollmentCameraViewport(
                             text = badgeText,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -305,8 +305,8 @@ internal fun EnrollmentCameraViewport(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xAA0B1322))
-                                .border(1.dp, statusColors.border, CircleShape)
+                                .background(Color(0xB315181E))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                                 .testTag("enrollment_camera_switch_button")
                         ) {
                             Icon(
@@ -319,9 +319,8 @@ internal fun EnrollmentCameraViewport(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xD80B1322),
-                    border = BorderStroke(1.dp, statusColors.border),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xCC15181E),
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
@@ -332,7 +331,7 @@ internal fun EnrollmentCameraViewport(
                         style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                     )
                 }
             }
@@ -570,7 +569,7 @@ internal fun EnrollmentCompletedCard(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF06110C))
+                            .background(Color(0xFF0F1114))
                     )
                 }
             } else {

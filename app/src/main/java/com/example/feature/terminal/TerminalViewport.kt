@@ -1,12 +1,6 @@
 package com.example.feature.terminal
 
 import android.graphics.RectF
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,7 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,24 +80,18 @@ internal fun BiometricViewportCard(
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
     val statusColors = LocalTerminalStatusColors.current
-    val infiniteTransition = rememberInfiniteTransition(label = "scan_beam")
-    val scanProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "beam_y"
-    )
 
     val (stateLabel, guidanceText) = resolveStateCopy(state, strings)
     val fillLightActive = state.lightBoostEnabled && state.config.useFrontCamera && state.hasCameraPermission
-    val hudEdgePadding = if (fillLightActive) 34.dp else 12.dp
+    val hudEdgePadding = if (fillLightActive) 34.dp else 14.dp
+    val bracketColor = when (state.terminalState) {
+        TerminalState.READY -> Color.White.copy(alpha = 0.72f)
+        else -> accentColor
+    }
 
     Surface(
         shape = RectangleShape,
-        color = Color(0xFF040810),
+        color = Color(0xFF0A0C0F),
         modifier = modifier
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -126,31 +114,32 @@ internal fun BiometricViewportCard(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0xAA070D17),
+                                    Color(0x9E0F1114),
                                     Color.Transparent,
                                     Color.Transparent,
-                                    Color(0xCC070D17)
+                                    Color(0xC20F1114)
                                 )
                             )
                         )
                 )
                 FaceReticleOverlay(
-                    accentColor = accentColor,
-                    scanProgress = scanProgress,
-                    animateBeam = state.terminalState in setOf(
-                        TerminalState.READY,
-                        TerminalState.FACE_DETECTED,
-                        TerminalState.LIVENESS_CHECK,
-                        TerminalState.IDENTIFYING
-                    ),
+                    bracketColor = bracketColor,
+                    progressColor = accentColor,
                     livenessProgress = if (state.terminalState == TerminalState.LIVENESS_CHECK) state.livenessProgress else 0f,
                     detectedBox = state.detectedBox,
+                    isActiveDetection = state.terminalState in setOf(
+                        TerminalState.FACE_DETECTED,
+                        TerminalState.LIVENESS_CHECK,
+                        TerminalState.IDENTIFYING,
+                        TerminalState.EMPLOYEE_FOUND,
+                        TerminalState.PUNCH_SUCCESS
+                    ),
                     modifier = Modifier.fillMaxSize()
                 )
                 ScreenFillLightOverlay(
                     active = fillLightActive,
                     outerCornerRadius = 0.dp,
-                    innerCornerRadius = 32.dp,
+                    innerCornerRadius = 24.dp,
                     minThickness = 28.dp,
                     maxThickness = 44.dp,
                     thicknessFraction = 0.09f
@@ -167,7 +156,7 @@ internal fun BiometricViewportCard(
                         imageVector = Icons.Filled.VideocamOff,
                         contentDescription = null,
                         tint = statusColors.warning,
-                        modifier = Modifier.size(52.dp)
+                        modifier = Modifier.size(48.dp)
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -179,6 +168,7 @@ internal fun BiometricViewportCard(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = onRequestCamera,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("grant_camera_button")
@@ -189,6 +179,7 @@ internal fun BiometricViewportCard(
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = onOpenAppSettings,
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("open_app_settings_button")
@@ -199,27 +190,28 @@ internal fun BiometricViewportCard(
                 }
             }
 
+            // Minimal hardware-style HUD row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 38.dp else 12.dp),
+                    .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 38.dp else 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(100.dp),
-                    color = Color(0xCC0B1322),
-                    border = BorderStroke(1.dp, accentColor),
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xCC15181E),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(accentColor)
                         )
@@ -227,6 +219,7 @@ internal fun BiometricViewportCard(
                         Text(
                             text = stateLabel,
                             style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -247,9 +240,9 @@ internal fun BiometricViewportCard(
                                 "${sec}s"
                             }
                             Surface(
-                                shape = RoundedCornerShape(100.dp),
-                                color = Color(0xCC0B1322),
-                                border = BorderStroke(1.dp, statusColors.borderSubtle),
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xCC15181E),
+                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
                                 modifier = Modifier.testTag("standby_countdown_chip")
                             ) {
                                 Text(
@@ -265,7 +258,7 @@ internal fun BiometricViewportCard(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x990B1322))
+                                .background(Color(0xB315181E))
                                 .testTag("sleep_camera_button")
                         ) {
                             Icon(
@@ -292,7 +285,7 @@ internal fun BiometricViewportCard(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x990B1322))
+                                .background(Color(0xB315181E))
                                 .testTag("toggle_camera_lens_button")
                         ) {
                             Icon(
@@ -310,19 +303,19 @@ internal fun BiometricViewportCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 38.dp else 12.dp),
+                        .padding(horizontal = hudEdgePadding, vertical = if (fillLightActive) 38.dp else 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (!state.modelInfo.isAvailable && state.hasCameraPermission) {
                         Surface(
-                            color = statusColors.warningContainer.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, statusColors.warning.copy(alpha = 0.6f)),
+                            color = statusColors.warningContainer.copy(alpha = 0.96f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(0.5.dp, statusColors.warning.copy(alpha = 0.5f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -342,15 +335,16 @@ internal fun BiometricViewportCard(
                     }
                     if (guidanceText.isNotBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(100.dp),
-                            color = if (fillLightActive) Color(0xCC0B1322) else Color.Transparent
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (fillLightActive) Color(0xD915181E) else Color(0x880F1114)
                         ) {
                             Text(
                                 text = guidanceText,
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
                     }
@@ -360,68 +354,81 @@ internal fun BiometricViewportCard(
     }
 }
 
+/**
+ * Clean hardware-grade geometric viewfinder — replaces sci-fi laser scan line
+ * with calm precision corner brackets and a crisp circular liveness progress ring.
+ */
 @Composable
 private fun FaceReticleOverlay(
-    accentColor: Color,
-    scanProgress: Float,
-    animateBeam: Boolean,
+    bracketColor: Color,
+    progressColor: Color,
     livenessProgress: Float,
     detectedBox: RectF?,
+    isActiveDetection: Boolean,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
-        val maxFrameH = (size.height * 0.60f).coerceAtLeast(120f)
-        val rawFrameW = (size.width * 0.62f).coerceAtMost(size.height * 0.56f)
+        val maxFrameH = (size.height * 0.58f).coerceAtLeast(120f)
+        val rawFrameW = (size.width * 0.60f).coerceAtMost(size.height * 0.54f)
         val frameH = (rawFrameW * 1.18f).coerceAtMost(maxFrameH)
-        val frameW = (frameH / 1.18f).coerceAtMost(size.width * 0.78f)
+        val frameW = (frameH / 1.18f).coerceAtMost(size.width * 0.76f)
         val left = (size.width - frameW) / 2f
         val top = (size.height - frameH) / 2f
-        val cornerLen = frameW * 0.19f
-        val strokePx = 4.5.dp.toPx()
+        val cornerLen = frameW * 0.14f
+        val strokePx = if (isActiveDetection) 3.5.dp.toPx() else 2.5.dp.toPx()
 
-        if (detectedBox != null) {
+        // Subtle outer tracking box only when face is actively locked
+        if (detectedBox != null && isActiveDetection) {
             drawRoundRect(
-                color = accentColor.copy(alpha = 0.28f),
+                color = progressColor.copy(alpha = 0.24f),
                 topLeft = Offset(detectedBox.left * size.width, detectedBox.top * size.height),
                 size = Size(detectedBox.width() * size.width, detectedBox.height() * size.height),
-                cornerRadius = CornerRadius(14.dp.toPx()),
-                style = Stroke(width = 1.5.dp.toPx())
+                cornerRadius = CornerRadius(8.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx())
             )
         }
 
-        drawLine(accentColor, Offset(left, top + cornerLen), Offset(left, top), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left, top), Offset(left + cornerLen, top), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left + frameW - cornerLen, top), Offset(left + frameW, top), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left + frameW, top), Offset(left + frameW, top + cornerLen), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left, top + frameH - cornerLen), Offset(left, top + frameH), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left, top + frameH), Offset(left + cornerLen, top + frameH), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left + frameW - cornerLen, top + frameH), Offset(left + frameW, top + frameH), strokePx, StrokeCap.Round)
-        drawLine(accentColor, Offset(left + frameW, top + frameH), Offset(left + frameW, top + frameH - cornerLen), strokePx, StrokeCap.Round)
+        // Crisp stationary corner brackets
+        drawLine(bracketColor, Offset(left, top + cornerLen), Offset(left, top), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left, top), Offset(left + cornerLen, top), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left + frameW - cornerLen, top), Offset(left + frameW, top), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left + frameW, top), Offset(left + frameW, top + cornerLen), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left, top + frameH - cornerLen), Offset(left, top + frameH), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left, top + frameH), Offset(left + cornerLen, top + frameH), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left + frameW - cornerLen, top + frameH), Offset(left + frameW, top + frameH), strokePx, StrokeCap.Square)
+        drawLine(bracketColor, Offset(left + frameW, top + frameH), Offset(left + frameW, top + frameH - cornerLen), strokePx, StrokeCap.Square)
 
-        if (animateBeam) {
-            val beamY = top + 12f + (frameH - 24f) * scanProgress
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, accentColor, Color.White.copy(alpha = 0.85f), accentColor, Color.Transparent),
-                    startX = left,
-                    endX = left + frameW
-                ),
-                start = Offset(left + 8f, beamY),
-                end = Offset(left + frameW - 8f, beamY),
-                strokeWidth = 2.5.dp.toPx()
-            )
-        }
+        // Subtle center reticle hairline tick marks
+        val tickHalf = 6.dp.toPx()
+        val midX = left + frameW / 2f
+        val midY = top + frameH / 2f
+        val tickColor = Color.White.copy(alpha = 0.22f)
+        drawLine(tickColor, Offset(midX - tickHalf, top), Offset(midX + tickHalf, top), 1.dp.toPx())
+        drawLine(tickColor, Offset(midX - tickHalf, top + frameH), Offset(midX + tickHalf, top + frameH), 1.dp.toPx())
+        drawLine(tickColor, Offset(left, midY - tickHalf), Offset(left, midY + tickHalf), 1.dp.toPx())
+        drawLine(tickColor, Offset(left + frameW, midY - tickHalf), Offset(left + frameW, midY + tickHalf), 1.dp.toPx())
 
         if (livenessProgress > 0f) {
-            val arcMargin = 10.dp.toPx()
+            val arcMargin = 14.dp.toPx()
+            val ringSize = Size(frameW + arcMargin * 2, frameH + arcMargin * 2)
+            val ringTopLeft = Offset(left - arcMargin, top - arcMargin)
             drawArc(
-                color = accentColor,
+                color = Color.White.copy(alpha = 0.14f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = ringTopLeft,
+                size = ringSize,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = progressColor,
                 startAngle = -90f,
                 sweepAngle = 360f * livenessProgress.coerceIn(0f, 1f),
                 useCenter = false,
-                topLeft = Offset(left - arcMargin, top - arcMargin),
-                size = Size(frameW + arcMargin * 2, frameH + arcMargin * 2),
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                topLeft = ringTopLeft,
+                size = ringSize,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
             )
         }
     }

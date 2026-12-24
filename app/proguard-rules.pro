@@ -26,7 +26,12 @@
 -keep class com.example.core.database.LivenessResult { *; }
 -keep class com.example.core.database.SyncStatus { *; }
 -keep class com.example.core.database.TerminalState { *; }
+-keep class com.example.core.database.FaceTemplateSampleKind { *; }
+-keep class com.example.core.database.FaceTemplatePoseLabel { *; }
 -keep class com.example.core.biometric.ModelNormalizationMode { *; }
+-keep class com.example.core.biometric.HardwareAccelerationMode { *; }
+-keep class com.example.core.biometric.PadInputFormat { *; }
+-keep class com.example.core.camera.FlashLightMode { *; }
 -keep class com.example.core.localization.AppLanguage { *; }
 
 # Keep Room database implementations & constructors

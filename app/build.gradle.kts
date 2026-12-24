@@ -141,7 +141,7 @@ dependencies {
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   implementation(libs.mlkit.face.detection)
-  implementation(libs.mlkit.barcode.scanning)
+  // implementation(libs.mlkit.barcode.scanning) // Unused — QR generation uses zxing-core
   implementation(libs.zxing.core)
   implementation(libs.litert)
   implementation(libs.litert.gpu)

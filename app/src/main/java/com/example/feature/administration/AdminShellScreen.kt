@@ -6,10 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,17 +21,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
@@ -43,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -53,11 +47,10 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,15 +60,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.database.EmployeeEntity
 import com.example.core.designsystem.LocalTerminalStatusColors
@@ -84,7 +74,7 @@ import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.formatLocalizedAdminRole
 import com.example.core.localization.toBengaliDigits
-
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -187,125 +177,118 @@ fun AdminShellScreen(
             )
         } else {
             Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, statusColors.borderSubtle)
-                ) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = currentNav.icon,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            title = {
                                 Column {
                                     Text(
                                         text = currentNav.label,
                                         style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     state.currentAdmin?.let { admin ->
                                         Text(
                                             text = "${admin.fullName} • ${formatLocalizedAdminRole(admin.role, language)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                            }
-                        },
-                        actions = {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, statusColors.border),
-                                modifier = Modifier
-                                    .padding(end = 6.dp)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = viewModel::toggleLanguage)
-                                    .testTag("admin_language_toggle_button")
-                            ) {
+                            },
+                            actions = {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = viewModel::toggleLanguage)
+                                        .padding(horizontal = 12.dp)
+                                        .testTag("admin_language_toggle_button")
                                 ) {
                                     Text(
                                         text = if (language == AppLanguage.ENGLISH) "বাংলা" else "EN",
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(Modifier.width(2.dp))
+                                IconButton(
+                                    onClick = {
+                                        viewModel.logoutAdmin()
+                                        onExitAdmin()
+                                    },
+                                    modifier = Modifier.testTag("admin_exit_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = strings.signOut,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-
-                            IconButton(
-                                onClick = {
-                                    viewModel.logoutAdmin()
-                                    onExitAdmin()
-                                },
-                                modifier = Modifier
-                                    .padding(end = 6.dp)
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                                    .testTag("admin_exit_button")
+                        )
+                        HorizontalDivider(color = statusColors.borderSubtle)
+                    }
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        val moreSelected = state.selectedSection in setOf(
+                            AdminSection.SHIFTS,
+                            AdminSection.SETTINGS,
+                            AdminSection.AUDIT
+                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = statusColors.borderSubtle)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                windowInsets = WindowInsets.navigationBars,
+                                tonalElevation = 0.dp
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = strings.signOut,
-                                    tint = statusColors.warning
-                                )
-                            }
-                        }
-                    )
-                }
-            },
-            bottomBar = {
-                if (!useRail) {
-                    val moreSelected = state.selectedSection in setOf(
-                        AdminSection.SHIFTS,
-                        AdminSection.SETTINGS,
-                        AdminSection.AUDIT
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.5.dp, statusColors.borderSubtle)
-                    ) {
-                        NavigationBar(
-                            containerColor = Color.Transparent,
-                            windowInsets = WindowInsets.navigationBars,
-                            tonalElevation = 0.dp
-                        ) {
-                            primaryNavItems.forEach { item ->
+                                primaryNavItems.forEach { item ->
+                                    NavigationBarItem(
+                                        selected = state.selectedSection == item.section,
+                                        onClick = { viewModel.selectSection(item.section) },
+                                        icon = { Icon(item.icon, contentDescription = item.label) },
+                                        label = {
+                                            Text(
+                                                text = item.label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag("admin_tab_${item.section.name.lowercase()}")
+                                    )
+                                }
                                 NavigationBarItem(
-                                    selected = state.selectedSection == item.section,
-                                    onClick = { viewModel.selectSection(item.section) },
-                                    icon = { Icon(item.icon, contentDescription = item.label) },
+                                    selected = moreSelected,
+                                    onClick = { showMoreSheet = true },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Apps,
+                                            contentDescription = if (isBn) "আরও" else "More"
+                                        )
+                                    },
                                     label = {
                                         Text(
-                                            text = item.label,
+                                            text = if (isBn) "আরও" else "More",
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -317,52 +300,21 @@ fun AdminShellScreen(
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
-                                    modifier = Modifier.testTag("admin_tab_${item.section.name.lowercase()}")
+                                    modifier = Modifier.testTag("admin_tab_more")
                                 )
                             }
-                            NavigationBarItem(
-                                selected = moreSelected,
-                                onClick = { showMoreSheet = true },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Filled.Apps,
-                                        contentDescription = if (isBn) "আরও" else "More"
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = if (isBn) "আরও" else "More",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag("admin_tab_more")
-                            )
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            if (useRail) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .navigationBarsPadding()
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.5.dp, statusColors.borderSubtle),
-                        modifier = Modifier.fillMaxHeight()
+            ) { innerPadding ->
+                if (useRail) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .navigationBarsPadding()
                     ) {
-                        NavigationRail(containerColor = Color.Transparent) {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                             Spacer(Modifier.height(8.dp))
                             allNavItems.forEach { item ->
                                 NavigationRailItem(
@@ -381,8 +333,23 @@ fun AdminShellScreen(
                                 )
                             }
                         }
+                        VerticalDivider(color = statusColors.borderSubtle)
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            AdminSectionContent(
+                                state = state,
+                                viewModel = viewModel,
+                                onOpenEnrollment = onOpenEnrollment,
+                                onStartLockTask = onStartLockTask,
+                                onStopLockTask = onStopLockTask
+                            )
+                        }
                     }
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
                         AdminSectionContent(
                             state = state,
                             viewModel = viewModel,
@@ -392,22 +359,7 @@ fun AdminShellScreen(
                         )
                     }
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    AdminSectionContent(
-                        state = state,
-                        viewModel = viewModel,
-                        onOpenEnrollment = onOpenEnrollment,
-                        onStartLockTask = onStartLockTask,
-                        onStopLockTask = onStopLockTask
-                    )
-                }
             }
-        }
         }
     }
 
@@ -453,7 +405,7 @@ private fun AdminSectionContent(
 ) {
     AnimatedContent(
         targetState = state.selectedSection,
-        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
+        transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
         label = "admin_section_transition"
     ) { section ->
         when (section) {

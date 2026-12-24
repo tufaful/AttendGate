@@ -169,11 +169,11 @@ internal fun FullScreenSuccessOverlay(
                     }
                 }
 
-                // Translucent dark-glass punch summary panel
+                // Solid high-contrast punch summary panel
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                    border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.48f)),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, statusColors.borderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -181,32 +181,34 @@ internal fun FullScreenSuccessOverlay(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
                         Surface(
                             color = accentColor,
-                            shape = RoundedCornerShape(100.dp)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = typeLabel,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                             )
                         }
                         Text(
                             text = timeText,
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold,
-                            color = accentColor,
-                            textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center,
+                            modifier = Modifier.testTag("success_punch_time")
                         )
                         Text(
                             text = dateText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center
+                            textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center,
+                            modifier = Modifier.testTag("success_punch_date")
                         )
 
                         FlowRow(
@@ -306,12 +308,14 @@ internal fun FullScreenSuccessOverlay(
 @Composable
 internal fun FullScreenDuplicateOverlay(
     banner: TerminalResultBanner.Duplicate,
+    zoneId: ZoneId,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val statusColors = LocalTerminalStatusColors.current
-    val isBn = LocalAppLanguage.current == AppLanguage.BENGALI
+    val isBn = language == AppLanguage.BENGALI
     val accentColor = statusColors.warning
     val displayName = if (isBn && banner.employeeNameBn.isNotBlank()) {
         banner.employeeNameBn
@@ -322,6 +326,8 @@ internal fun FullScreenDuplicateOverlay(
         .filter { it.isNotBlank() }
         .joinToString("  •  ")
     val previousLabel = resolvePunchTypeLabel(banner.previousEventType, strings)
+    val timeText = formatLocalizedTime(banner.createdAtMs, zoneId, language, withSeconds = true)
+    val dateText = formatLocalizedDate(banner.createdAtMs, zoneId, language)
     val detailText = when (banner.reason) {
         DuplicateReason.ALREADY_CHECKED_IN -> strings.dupAlreadyCheckedIn
         DuplicateReason.ALREADY_CHECKED_OUT -> strings.dupAlreadyCheckedOut
@@ -393,9 +399,9 @@ internal fun FullScreenDuplicateOverlay(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                    border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, statusColors.borderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -403,7 +409,7 @@ internal fun FullScreenDuplicateOverlay(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
                         Text(
                             text = detailText,
@@ -412,6 +418,21 @@ internal fun FullScreenDuplicateOverlay(
                             color = statusColors.warningOnContainer,
                             textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center
                         )
+                        Text(
+                            text = timeText,
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center,
+                            modifier = Modifier.testTag("duplicate_punch_time")
+                        )
+                        Text(
+                            text = dateText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center,
+                            modifier = Modifier.testTag("duplicate_punch_date")
+                        )
 
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(
@@ -419,7 +440,9 @@ internal fun FullScreenDuplicateOverlay(
                                 alignment = if (isLandscape) Alignment.Start else Alignment.CenterHorizontally
                             ),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
                         ) {
                             MetaPill(Icons.Filled.WarningAmber, previousLabel, accentColor)
                             banner.retryAfterSeconds?.let { waitSec ->
