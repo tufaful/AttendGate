@@ -352,7 +352,7 @@ jobs:
             echo "${EXPECTED_FACENET_SHA256}  app/src/main/assets/models/facenet_512.tflite" | sha256sum -c -
           fi
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APKs (Universal + ABI Splits)
         id: build_release
         shell: bash
         env:
@@ -367,18 +367,17 @@ jobs:
           ./gradlew :app:assembleRelease \
             -PVERSION_CODE="$VERSION_CODE" \
             -PVERSION_NAME="$VERSION_NAME" \
+            -PENABLE_ABI_SPLITS=true \
             --stacktrace
 
-      - name: Verify Signed Release APK & generate checksum
+      - name: Verify Signed Release APKs & generate checksums
         id: verify_release
         shell: bash
         env:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           set -euo pipefail
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          test -f "$APK_PATH" || { echo "::error::Signed release APK not found at $APK_PATH"; exit 1; }
-
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           test -n "$SDK_ROOT" && test -d "$SDK_ROOT/build-tools" || {
             echo "::error::Android SDK build-tools directory not found (ANDROID_SDK_ROOT/ANDROID_HOME unset)."
@@ -391,47 +390,83 @@ jobs:
           }
           echo "Using apksigner: $APKSIGNER"
 
-          # Production release verification: strictly enforces valid signature for minSdk=24
-          # and rejects any Android Debug certificate.
-          VERIFY_LOG="${RUNNER_TEMP}/apksigner-release.log"
-          if ! "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 "$APK_PATH" > "$VERIFY_LOG" 2>&1; then
-            cat "$VERIFY_LOG"
-            echo "::error::Production Release APK signature verification failed."
-            exit 1
-          fi
-          cat "$VERIFY_LOG"
-
-          if grep -qi "CN=Android Debug" "$VERIFY_LOG"; then
-            echo "::error::Release APK is signed with an Android Debug certificate! Aborting production release."
-            exit 1
-          fi
-
-          CERT_SHA256="$(awk 'tolower($0) ~ /sha-256 digest:/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/\r/, ""); print; exit }' "$VERIFY_LOG" || true)"
-          if [ -z "$CERT_SHA256" ]; then
-            CERT_SHA256="$(keytool -printcert -jarfile "$APK_PATH" 2>/dev/null | awk '/SHA256:/ { gsub(/\r/, "", $2); print $2; exit }' || true)"
-          fi
-          CERT_SHA256="${CERT_SHA256:-unknown}"
-
-          RELEASE_APK_NAME="AttendGate-v${VERSION_NAME}-release.apk"
+          rm -rf release-dist
           mkdir -p release-dist
-          cp "$APK_PATH" "release-dist/${RELEASE_APK_NAME}"
-          (cd release-dist && sha256sum "${RELEASE_APK_NAME}" > "${RELEASE_APK_NAME}.sha256")
-          APK_SHA256="$(awk '{print $1}' "release-dist/${RELEASE_APK_NAME}.sha256" | tr -d '\r\n')"
-          APK_SIZE="$(du -h "release-dist/${RELEASE_APK_NAME}" | awk '{print $1}' | tr -d '\r\n')"
+          TABLE_ROWS="${RUNNER_TEMP}/release-apk-table.md"
+          : > "$TABLE_ROWS"
+          CERT_SHA256="unknown"
+
+          declare -A VARIANT_LABELS=(
+            ["arm64-v8a"]="Modern 64-bit phones (Recommended)"
+            ["armeabi-v7a"]="Older 32-bit devices"
+            ["universal"]="All devices & emulators"
+          )
+
+          for ABI in arm64-v8a armeabi-v7a universal; do
+            APK_PATH="app/build/outputs/apk/release/app-${ABI}-release.apk"
+            test -f "$APK_PATH" || { echo "::error::Signed release APK not found at $APK_PATH"; exit 1; }
+
+            VERIFY_LOG="${RUNNER_TEMP}/apksigner-release-${ABI}.log"
+            if ! "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 "$APK_PATH" > "$VERIFY_LOG" 2>&1; then
+              cat "$VERIFY_LOG"
+              echo "::error::Production Release APK signature verification failed for ${ABI}."
+              exit 1
+            fi
+            cat "$VERIFY_LOG"
+
+            if grep -qi "CN=Android Debug" "$VERIFY_LOG"; then
+              echo "::error::Release APK (${ABI}) is signed with an Android Debug certificate! Aborting production release."
+              exit 1
+            fi
+
+            CURRENT_CERT_SHA256="$(awk 'tolower($0) ~ /sha-256 digest:/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/\r/, ""); print; exit }' "$VERIFY_LOG" || true)"
+            if [ -z "$CURRENT_CERT_SHA256" ]; then
+              CURRENT_CERT_SHA256="$(keytool -printcert -jarfile "$APK_PATH" 2>/dev/null | awk '/SHA256:/ { gsub(/\r/, "", $2); print $2; exit }' || true)"
+            fi
+            if [ "$CERT_SHA256" = "unknown" ] && [ -n "$CURRENT_CERT_SHA256" ]; then
+              CERT_SHA256="$CURRENT_CERT_SHA256"
+            fi
+
+            RELEASE_APK_NAME="AttendGate-v${VERSION_NAME}-${ABI}-release.apk"
+            cp "$APK_PATH" "release-dist/${RELEASE_APK_NAME}"
+            (cd release-dist && sha256sum "${RELEASE_APK_NAME}" > "${RELEASE_APK_NAME}.sha256")
+            APK_SHA256="$(awk '{print $1}' "release-dist/${RELEASE_APK_NAME}.sha256" | tr -d '\r\n')"
+            APK_SIZE="$(du -h "release-dist/${RELEASE_APK_NAME}" | awk '{print $1}' | tr -d '\r\n')"
+
+            echo "| \`${ABI}\` | ${VARIANT_LABELS[$ABI]} | \`${RELEASE_APK_NAME}\` | ${APK_SIZE} | \`${APK_SHA256}\` |" >> "$TABLE_ROWS"
+          done
+
+          RELEASE_BODY="${RUNNER_TEMP}/release-body.md"
           {
-            echo "apk_name=$RELEASE_APK_NAME"
-            echo "apk_sha256=$APK_SHA256"
-            echo "apk_size=$APK_SIZE"
+            echo "## AttendGate v${VERSION_NAME}"
+            echo ""
+            echo "- **Application ID:** \`com.tufaful.attendgate\`"
+            echo "- **Version Name:** \`${VERSION_NAME}\`"
+            echo "- **Version Code:** \`${VERSION_CODE}\`"
+            echo "- **Minimum Android SDK:** API 24 (Android 7.0)"
+            echo "- **Signing Certificate SHA-256:** \`${CERT_SHA256}\`"
+            echo ""
+            echo "### Downloads"
+            echo ""
+            echo "| Architecture | Best For | APK File | Size | SHA-256 |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            cat "$TABLE_ROWS"
+            echo ""
+            echo "> Verify downloaded APK integrity with \`sha256sum -c <apk-file>.sha256\`."
+          } > "$RELEASE_BODY"
+
+          {
             echo "cert_sha256=$(printf '%s' "$CERT_SHA256" | tr -d '\r\n')"
+            echo "release_body=$RELEASE_BODY"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Upload Signed Release APK artifact
+      - name: Upload Signed Release APKs artifact
         uses: actions/upload-artifact@v4
         with:
           name: attendgate-release-v${{ steps.version.outputs.version_name }}
           path: |
-            release-dist/${{ steps.verify_release.outputs.apk_name }}
-            release-dist/${{ steps.verify_release.outputs.apk_name }}.sha256
+            release-dist/*.apk
+            release-dist/*.apk.sha256
           if-no-files-found: error
           retention-days: 90
 
@@ -442,21 +477,10 @@ jobs:
           name: AttendGate v${{ steps.version.outputs.version_name }}
           generate_release_notes: true
           fail_on_unmatched_files: true
+          body_path: ${{ steps.verify_release.outputs.release_body }}
           files: |
-            release-dist/${{ steps.verify_release.outputs.apk_name }}
-            release-dist/${{ steps.verify_release.outputs.apk_name }}.sha256
-          body: |
-            ## AttendGate v${{ steps.version.outputs.version_name }}
-
-            - **Application ID:** `com.tufaful.attendgate`
-            - **Version Name:** `${{ steps.version.outputs.version_name }}`
-            - **Version Code:** `${{ steps.version.outputs.version_code }}`
-            - **Minimum Android SDK:** API 24 (Android 7.0)
-            - **Release APK Size:** ${{ steps.verify_release.outputs.apk_size }}
-            - **APK SHA-256:** `${{ steps.verify_release.outputs.apk_sha256 }}`
-            - **Signing Certificate SHA-256:** `${{ steps.verify_release.outputs.cert_sha256 }}`
-
-            > Verify downloaded APK integrity with `sha256sum -c ${{ steps.verify_release.outputs.apk_name }}.sha256`.
+            release-dist/*.apk
+            release-dist/*.apk.sha256
 
       - name: Clean up temporary keystore
         if: always()
@@ -472,15 +496,12 @@ jobs:
             echo ""
             echo "| Step | Outcome |"
             echo "| :--- | :--- |"
-            echo "| Build Signed Release APK | \`${{ steps.build_release.outcome }}\` |"
-            echo "| Verify Release Signature | \`${{ steps.verify_release.outcome }}\` |"
+            echo "| Build Signed Release APKs | \`${{ steps.build_release.outcome }}\` |"
+            echo "| Verify Release Signatures | \`${{ steps.verify_release.outcome }}\` |"
             echo "| Publish GitHub Release | \`${{ steps.publish_release.outcome }}\` |"
-            if [ -n "${{ steps.verify_release.outputs.apk_name }}" ]; then
+            if [ -f "${RUNNER_TEMP}/release-body.md" ]; then
               echo ""
-              echo "- **Artifact:** \`${{ steps.verify_release.outputs.apk_name }}\` (${{ steps.verify_release.outputs.apk_size }})"
-              echo "- **Version:** \`${{ steps.version.outputs.version_name }}\` (versionCode \`${{ steps.version.outputs.version_code }}\`)"
-              echo "- **APK SHA-256:** \`${{ steps.verify_release.outputs.apk_sha256 }}\`"
-              echo "- **Signing Cert SHA-256:** \`${{ steps.verify_release.outputs.cert_sha256 }}\`"
+              cat "${RUNNER_TEMP}/release-body.md"
             fi
             if [ "${{ job.status }}" != "success" ]; then
               echo ""

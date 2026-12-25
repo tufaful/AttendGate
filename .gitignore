@@ -37,3 +37,6 @@ debug-dist/
 
 # Large bundled ML model fetched from GitHub Release (models-v1) in CI
 app/src/main/assets/models/facenet_512.tflite
+
+# Root public folder (AI Studio media attachments)
+/public/

@@ -56,6 +56,18 @@ android {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+  val enableAbiSplits =
+      project.findProperty("ENABLE_ABI_SPLITS")?.toString()?.toBooleanStrictOrNull() == true
+  if (enableAbiSplits) {
+    splits {
+      abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "armeabi-v7a")
+        isUniversalApk = true
+      }
+    }
+  }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
