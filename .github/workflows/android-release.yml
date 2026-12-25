@@ -352,7 +352,7 @@ jobs:
             echo "${EXPECTED_FACENET_SHA256}  app/src/main/assets/models/facenet_512.tflite" | sha256sum -c -
           fi
 
-      - name: Build Signed Release APKs (Universal + ABI Splits)
+      - name: Build Signed Release APKs & AAB
         id: build_release
         shell: bash
         env:
@@ -364,13 +364,13 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew :app:assembleRelease \
+          ./gradlew :app:assembleRelease :app:bundleRelease \
             -PVERSION_CODE="$VERSION_CODE" \
             -PVERSION_NAME="$VERSION_NAME" \
             -PENABLE_ABI_SPLITS=true \
             --stacktrace
 
-      - name: Verify Signed Release APKs & generate checksums
+      - name: Verify Signed Release APKs & AAB & generate checksums
         id: verify_release
         shell: bash
         env:
@@ -436,6 +436,33 @@ jobs:
             echo "| \`${ABI}\` | ${VARIANT_LABELS[$ABI]} | \`${RELEASE_APK_NAME}\` | ${APK_SIZE} | \`${APK_SHA256}\` |" >> "$TABLE_ROWS"
           done
 
+          # Verify and package signed universal Android App Bundle (AAB)
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB_PATH" || { echo "::error::Signed release AAB not found at $AAB_PATH"; exit 1; }
+
+          AAB_VERIFY_LOG="${RUNNER_TEMP}/jarsigner-release-aab.log"
+          if ! jarsigner -verify "$AAB_PATH" > "$AAB_VERIFY_LOG" 2>&1 || ! grep -q "jar verified." "$AAB_VERIFY_LOG"; then
+            cat "$AAB_VERIFY_LOG"
+            echo "::error::Production Release AAB signature verification failed."
+            exit 1
+          fi
+          cat "$AAB_VERIFY_LOG"
+
+          AAB_CERT_LOG="${RUNNER_TEMP}/keytool-release-aab.log"
+          keytool -printcert -jarfile "$AAB_PATH" > "$AAB_CERT_LOG" 2>&1
+          cat "$AAB_CERT_LOG"
+          if grep -qi "CN=Android Debug" "$AAB_CERT_LOG"; then
+            echo "::error::Release AAB is signed with an Android Debug certificate! Aborting production release."
+            exit 1
+          fi
+
+          RELEASE_AAB_NAME="AttendGate-v${VERSION_NAME}-release.aab"
+          cp "$AAB_PATH" "release-dist/${RELEASE_AAB_NAME}"
+          (cd release-dist && sha256sum "${RELEASE_AAB_NAME}" > "${RELEASE_AAB_NAME}.sha256")
+          AAB_SHA256="$(awk '{print $1}' "release-dist/${RELEASE_AAB_NAME}.sha256" | tr -d '\r\n')"
+          AAB_SIZE="$(du -h "release-dist/${RELEASE_AAB_NAME}" | awk '{print $1}' | tr -d '\r\n')"
+          echo "| \`aab (universal)\` | Google Play Store upload | \`${RELEASE_AAB_NAME}\` | ${AAB_SIZE} | \`${AAB_SHA256}\` |" >> "$TABLE_ROWS"
+
           RELEASE_BODY="${RUNNER_TEMP}/release-body.md"
           {
             echo "## AttendGate v${VERSION_NAME}"
@@ -448,11 +475,11 @@ jobs:
             echo ""
             echo "### Downloads"
             echo ""
-            echo "| Architecture | Best For | APK File | Size | SHA-256 |"
+            echo "| Format / Architecture | Best For | File | Size | SHA-256 |"
             echo "| :--- | :--- | :--- | :--- | :--- |"
             cat "$TABLE_ROWS"
             echo ""
-            echo "> Verify downloaded APK integrity with \`sha256sum -c <apk-file>.sha256\`."
+            echo "> Verify downloaded file integrity with \`sha256sum -c <file>.sha256\`."
           } > "$RELEASE_BODY"
 
           {
@@ -460,13 +487,15 @@ jobs:
             echo "release_body=$RELEASE_BODY"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Upload Signed Release APKs artifact
+      - name: Upload Signed Release APKs & AAB artifact
         uses: actions/upload-artifact@v4
         with:
           name: attendgate-release-v${{ steps.version.outputs.version_name }}
           path: |
             release-dist/*.apk
             release-dist/*.apk.sha256
+            release-dist/*.aab
+            release-dist/*.aab.sha256
           if-no-files-found: error
           retention-days: 90
 
@@ -481,6 +510,8 @@ jobs:
           files: |
             release-dist/*.apk
             release-dist/*.apk.sha256
+            release-dist/*.aab
+            release-dist/*.aab.sha256
 
       - name: Clean up temporary keystore
         if: always()
@@ -496,7 +527,7 @@ jobs:
             echo ""
             echo "| Step | Outcome |"
             echo "| :--- | :--- |"
-            echo "| Build Signed Release APKs | \`${{ steps.build_release.outcome }}\` |"
+            echo "| Build Signed Release APKs & AAB | \`${{ steps.build_release.outcome }}\` |"
             echo "| Verify Release Signatures | \`${{ steps.verify_release.outcome }}\` |"
             echo "| Publish GitHub Release | \`${{ steps.publish_release.outcome }}\` |"
             if [ -f "${RUNNER_TEMP}/release-body.md" ]; then
