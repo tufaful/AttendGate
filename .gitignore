@@ -34,3 +34,6 @@ debug-dist/
 *.hprof
 *.log
 .aistudio/
+
+# Large bundled ML model fetched from GitHub Release (models-v1) in CI
+app/src/main/assets/models/facenet_512.tflite

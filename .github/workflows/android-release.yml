@@ -38,6 +38,44 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache bundled ML models
+        id: cache_models
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/assets/models/facenet_512.tflite
+            app/src/main/assets/models/anti_spoof_minifasnet.tflite
+          key: ml-models-models-v1
+
+      - name: Download bundled ML models from release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODEL_RELEASE_TAG: models-v1
+          EXPECTED_FACENET_SHA256: ${{ vars.MODEL_FACENET_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/models
+          if [ ! -s app/src/main/assets/models/facenet_512.tflite ]; then
+            gh release download "$MODEL_RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --pattern "facenet_512.tflite" \
+              --dir app/src/main/assets/models \
+              --clobber
+          fi
+          if [ ! -s app/src/main/assets/models/anti_spoof_minifasnet.tflite ]; then
+            gh release download "$MODEL_RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --pattern "anti_spoof_minifasnet.tflite" \
+              --dir app/src/main/assets/models \
+              --clobber
+          fi
+          echo "Model SHA-256 checksums:"
+          sha256sum app/src/main/assets/models/facenet_512.tflite app/src/main/assets/models/anti_spoof_minifasnet.tflite
+          if [ -n "${EXPECTED_FACENET_SHA256:-}" ]; then
+            echo "${EXPECTED_FACENET_SHA256}  app/src/main/assets/models/facenet_512.tflite" | sha256sum -c -
+          fi
+
       - name: Verify app identity & bundled TFLite model
         shell: bash
         run: |
@@ -274,6 +312,45 @@ jobs:
             exit 1
           fi
           echo "Validated production keystore and confirmed alias 'upload'."
+
+      - name: Cache bundled ML models
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/assets/models/facenet_512.tflite
+            app/src/main/assets/models/anti_spoof_minifasnet.tflite
+          key: ml-models-models-v1
+
+      - name: Download bundled ML models from release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODEL_RELEASE_TAG: models-v1
+          EXPECTED_FACENET_SHA256: ${{ vars.MODEL_FACENET_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/models
+          if [ ! -s app/src/main/assets/models/facenet_512.tflite ]; then
+            gh release download "$MODEL_RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --pattern "facenet_512.tflite" \
+              --dir app/src/main/assets/models \
+              --clobber
+          fi
+          if [ ! -s app/src/main/assets/models/anti_spoof_minifasnet.tflite ]; then
+            gh release download "$MODEL_RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --pattern "anti_spoof_minifasnet.tflite" \
+              --dir app/src/main/assets/models \
+              --clobber
+          fi
+          test -s app/src/main/assets/models/facenet_512.tflite
+          test -s app/src/main/assets/models/anti_spoof_minifasnet.tflite
+          echo "Model SHA-256 checksums:"
+          sha256sum app/src/main/assets/models/facenet_512.tflite app/src/main/assets/models/anti_spoof_minifasnet.tflite
+          if [ -n "${EXPECTED_FACENET_SHA256:-}" ]; then
+            echo "${EXPECTED_FACENET_SHA256}  app/src/main/assets/models/facenet_512.tflite" | sha256sum -c -
+          fi
 
       - name: Build Signed Release APK
         id: build_release
