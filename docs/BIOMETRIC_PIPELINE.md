@@ -7,14 +7,17 @@ This technical guide documents AttendGate's on-device face recognition, passive 
 ## 1. End-to-End Frame Pipeline
 
 ```text
-CameraX ImageAnalysis (1280×720, FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
-   │  STRATEGY_KEEP_ONLY_LATEST
+CameraX ImageAnalysis (640×480, FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+   │  STRATEGY_KEEP_ONLY_LATEST · Face-Centered AF/AE/AWB (FaceFocusMeteringPolicy)
    ▼
-ML Kit Face Detection (Fast/Landmarks/Classification)
+ML Kit Face Detection (PERFORMANCE_MODE_FAST, CONTOUR_MODE_NONE, minFaceSize 0.10)
    │  Extracts bounding box, Euler angles, eye-open probs, 5 landmarks
    ▼
+Smart Queue Front-Face Selection (PrimaryFaceSelector, when queueFrontFaceModeEnabled)
+   │  70% area + 30% center, ignores background faces ≤ 50% area, sticky trackingId
+   ▼
 Geometric Pre-Filter (FaceQualityAnalyzer.evaluateGeometry)
-   │  Rejects NO_FACE, MULTIPLE_FACES, TOO_FAR, TOO_CLOSE, OFF_CENTER, BAD_POSE
+   │  Rejects NO_FACE, MULTIPLE_FACES (when ambiguous), TOO_FAR, TOO_CLOSE, OFF_CENTER, BAD_POSE
    ▼
 Canonical Face Crop Alignment (FaceCropAlignment)
    │  1) Primary: 5-point Umeyama similarity warp (2 eyes, nose base, 2 mouth corners)
@@ -32,8 +35,8 @@ Adaptive Lighting Normalization (FaceLightingNormalizer)
 Active Liveness Verification (LivenessDetector)
    │  Natural blink cycle or fast micro-parallax head motion
    ▼
-Hybrid Passive Anti-Spoofing (TfliteAntiSpoofEngine + AntiSpoofAnalyzer)
-   │  Short-circuits before embedding inference on spoof detection (`ANTI_SPOOF_FAILED`)
+Balanced Hybrid Passive Anti-Spoofing (TfliteAntiSpoofEngine + AntiSpoofAnalyzer)
+   │  85% neural / 15% physical signal + 2–3 frame confirmation gate (`ContinuousFaceSessionTracker`)
    ▼
 LiteRT Embedding Inference (TfliteFaceEmbeddingEngine)
    │  GPU Delegate (`litert-gpu:1.4.0`) with automatic CPU fallback
@@ -43,7 +46,7 @@ Fast Pre-Normalized Matching & Borderline Double-Frame Check
    │  • Best-of-N grouping by `employeeId` prevents self-ambiguity rejections
    │  • Averages 2 consecutive frames when similarity lands in `[threshold - 0.04, threshold + 0.04]`
    ▼
-AttendanceStateMachine ──▶ Room v2 Immutable Ledger
+AttendanceStateMachine ──▶ Room v2 Ledger (auto-pruned to 90d / 300 entries per log type)
 ```
 
 ---
@@ -71,7 +74,7 @@ Administrators can manage PAD models under **Admin → Settings → Anti-Spoofin
   - `[1, 1]`: Sigmoid live probability (or raw logit converted via sigmoid).
   - `[1, 2]`: 2-class softmax (index `1` = live/real, index `0` = spoof).
   - `[1, 3]`: 3-class softmax (index `1` = real face, indices `0`/`2` = spoof — Silent-Face convention).
-- **Hybrid Scoring:** When a neural PAD model is loaded (built-in or custom), final live score is **`0.75 × modelLiveScore + 0.25 × signalLiveScore`** compared against `antiSpoofingSensitivity` (range `0.25–0.90`, default `0.55`). Deleting the active custom model automatically reverts to built-in `MiniFASNetV2`. If native TFLite loading fails, screening falls back safely to `BUILTIN_SIGNAL`.
+- **Hybrid Scoring & Anti-Flicker Confirmation:** When a neural PAD model is loaded (built-in or custom), final live score is **`0.85 × modelLiveScore + 0.15 × signalLiveScore`** compared against `antiSpoofingSensitivity` (range `0.25–0.90`, calibrated default **`0.48`**). Strong live neural predictions (`≥ 0.72`) are protected from false rejections caused by harsh ambient lighting unless `SCREEN_MOIRE_DETECTED` fires, and `ContinuousFaceSessionTracker` requires **2–3 consecutive spoof frames** before reporting `ANTI_SPOOF_FAILED`. Deleting the active custom model automatically reverts to built-in `MiniFASNetV2`. If native TFLite loading fails, screening falls back safely to `BUILTIN_SIGNAL`.
 
 ---
 
@@ -134,12 +137,17 @@ The blended vector is `L2Normalize(0.90 × existing + 0.10 × new)`, re-encrypte
 | Preference Key | Default | Description |
 | :--- | :--- | :--- |
 | `hardwareAccelerationMode` | `AUTO_GPU_FALLBACK` | LiteRT GPU delegate with safe CPU fallback |
-| `antiSpoofingEnabled` | `true` | Hybrid passive anti-spoofing screening |
-| `antiSpoofingSensitivity` | `0.55f` | Score threshold & penalty scaling (`0.25–0.90`) |
+| `queueFrontFaceModeEnabled` | `true` | Prioritize frontmost face in a queue while ignoring background faces |
+| `minFaceWidthRatio` | `0.16f` | Minimum face width ratio (`0.14–0.45`) for framing pre-filter |
+| `minBrightnessLuma` | `14f` | Minimum Rec.601 luminance (`10–100`) before low-light rejection |
+| `antiSpoofingEnabled` | `true` | Balanced hybrid passive anti-spoofing screening (85% neural / 15% signal) |
+| `antiSpoofingSensitivity` | `0.48f` | Score threshold & penalty scaling (`0.25–0.90`) |
 | `occlusionDetectionEnabled` | `true` | Mask / dark sunglasses rejection |
 | `borderlineDoubleFrameEnabled` | `true` | 2-frame averaging within `±0.04` of `matchThreshold` |
 | `adaptiveTemplateUpdateEnabled` | `false` | Opt-in 10% EMA centroid drift update (**OFF by default**) |
-| `matchThreshold` | `0.58f` | Cosine similarity match threshold (`0.42–0.90`) |
+| `matchThreshold` | `0.58f` | Cosine similarity match threshold (`0.42–0.92`) |
 | `ambiguityMargin` | `0.08f` | Minimum gap between top-2 distinct employees |
+| `logRetentionDays` | `90` | Auto-delete punch, audit & sync logs older than 90 days (3 months) |
+| `maxSavedLogs` | `300` | Maximum retained entries per log type (`50–5000`) |
 | `defaultLightMode` | `AUTO` | Initial flash/screen fill-light mode on Terminal & Enrollment (`AUTO` / `ON` / `OFF`) |
 | `autoLightThresholdLuma` | `65f` | Turn-ON luma threshold (`30–110`) w/ `70` deadband, `+15` front ring offset, `600 ms` ON / `1500 ms` OFF hold |
