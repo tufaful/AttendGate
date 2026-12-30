@@ -4,15 +4,15 @@ import android.graphics.Bitmap
 import kotlin.math.abs
 
 data class QualityThresholds(
-    val minWidthRatio: Float = 0.20f,
-    val maxWidthRatio: Float = 0.80f,
-    val maxCenterOffset: Float = 0.25f,
-    val maxYawDegrees: Float = 20f,
-    val maxPitchDegrees: Float = 18f,
-    val maxRollDegrees: Float = 18f,
-    val minMeanLuma: Float = 18f,
-    val maxMeanLuma: Float = 250f,
-    val minSharpness: Float = 9f,
+    val minWidthRatio: Float = 0.16f,
+    val maxWidthRatio: Float = 0.85f,
+    val maxCenterOffset: Float = 0.28f,
+    val maxYawDegrees: Float = 25f,
+    val maxPitchDegrees: Float = 22f,
+    val maxRollDegrees: Float = 22f,
+    val minMeanLuma: Float = 14f,
+    val maxMeanLuma: Float = 252f,
+    val minSharpness: Float = 6.5f,
     val checkOcclusion: Boolean = true
 )
 

@@ -17,16 +17,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -567,17 +569,23 @@ fun FaceEnrollmentScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            EnrollmentEmployeeHeaderCard(employee = employee, currentAdmin = currentAdmin, language = language)
+            val adaptiveViewportHeight = (maxHeight * 0.42f).coerceIn(280.dp, 400.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EnrollmentEmployeeHeaderCard(employee = employee, currentAdmin = currentAdmin, language = language)
 
             if (isSelfEnrollmentBlocked) {
                 Surface(
@@ -692,7 +700,8 @@ fun FaceEnrollmentScreen(
                             lightBoostEnabled = lightMode == FlashLightMode.ON
                             adminViewModel.updateConfig { it.copy(useFrontCamera = !it.useFrontCamera) }
                         },
-                        onRetakeSlot = ::startRetakeSlot
+                        onRetakeSlot = ::startRetakeSlot,
+                        viewportHeight = adaptiveViewportHeight
                     )
                 }
 
@@ -742,8 +751,8 @@ fun FaceEnrollmentScreen(
                 if (disabledReason != null) {
                     Text(
                         text = disabledReason,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -820,6 +829,7 @@ fun FaceEnrollmentScreen(
             }
 
             EnrollmentHistorySection(history = history, zoneId = zoneId)
+            }
         }
     }
 }

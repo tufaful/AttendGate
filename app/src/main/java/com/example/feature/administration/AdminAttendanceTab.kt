@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Add
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -50,7 +54,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.ClockIntegrityTracker
@@ -83,12 +90,42 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
     }
     var subTab by remember { mutableIntStateOf(0) } // 0 = Punches, 1 = Corrections
     var showCorrectionDialog by remember { mutableStateOf(false) }
+    var punchSearchQuery by remember { mutableStateOf("") }
+    var punchFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = IN, 2 = OUT, 3 = Late
+    val focusManager = LocalFocusManager.current
+
+    val filteredPunches = remember(state.recentPunches, punchSearchQuery, punchFilter) {
+        val q = punchSearchQuery.trim()
+        state.recentPunches.filter { p ->
+            val matchesFilter = when (punchFilter) {
+                1 -> p.eventType == PunchEventType.IN.name || p.eventType == PunchEventType.BREAK_IN.name
+                2 -> p.eventType == PunchEventType.OUT.name || p.eventType == PunchEventType.BREAK_OUT.name
+                3 -> p.isLate
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() ||
+                p.employeeNameSnapshot.contains(q, ignoreCase = true) ||
+                p.employeeNameBnSnapshot.contains(q, ignoreCase = true) ||
+                p.employeeCodeSnapshot.contains(q, ignoreCase = true) ||
+                p.departmentSnapshot.contains(q, ignoreCase = true) ||
+                p.attendanceDateLocal.contains(q, ignoreCase = true)
+            matchesFilter && matchesQuery
+        }
+    }
 
     val pendingCount = remember(state.corrections) {
         state.corrections.count { it.status == CorrectionStatus.PENDING.name }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 840.dp)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,11 +188,74 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                OutlinedTextField(
+                    value = punchSearchQuery,
+                    onValueChange = { punchSearchQuery = it },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (punchSearchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { punchSearchQuery = "" },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = if (isBn) "অনুসন্ধান মুছুন" else "Clear search"
+                                )
+                            }
+                        }
+                    },
+                    placeholder = {
+                        Text(
+                            if (isBn) "নাম, আইডি, বিভাগ বা তারিখ খুঁজুন…" else "Search name, ID, department, date…",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("punch_log_search_input")
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(state.recentPunches, key = { it.eventUuid }) { p ->
+                    listOf(
+                        0 to (if (isBn) "সব (${localizedNumber(state.recentPunches.size, language)})" else "All (${state.recentPunches.size})"),
+                        1 to (if (isBn) "প্রবেশ (IN)" else "IN"),
+                        2 to (if (isBn) "প্রস্থান (OUT)" else "OUT"),
+                        3 to (if (isBn) "দেরি" else "Late")
+                    ).forEach { (idx, label) ->
+                        FilterChip(
+                            selected = punchFilter == idx,
+                            onClick = { punchFilter = idx },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("punch_filter_chip_$idx")
+                        )
+                    }
+                }
+                if (filteredPunches.isEmpty()) {
+                    ExecutiveEmptyState(
+                        icon = Icons.Filled.Search,
+                        title = if (isBn) "মিল পাওয়া যায়নি" else "No matching punches",
+                        subtitle = if (isBn) "অন্য নাম/আইডি দিয়ে খুঁজুন বা ফিল্টার পরিবর্তন করুন।" else "Try another search term or switch the filter.",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(filteredPunches, key = { it.eventUuid }) { p ->
                         val isIn = p.eventType == PunchEventType.IN.name || p.eventType == PunchEventType.BREAK_IN.name
                         val typeLabel = formatLocalizedPunchType(p.eventType, strings)
                         val methodLabel = formatLocalizedVerificationMethod(p.verificationMethod, strings)
@@ -226,8 +326,13 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                         }
                                     }
                                     p.approvalReason?.let { reasonText ->
+                                        val localizedReason = when {
+                                            isBn && reasonText == "Approved" -> "অনুমোদিত"
+                                            isBn && reasonText == "Rejected" -> "প্রত্যাখ্যাত"
+                                            else -> reasonText
+                                        }
                                         Text(
-                                            text = if (isBn) "অনুমোদন (${p.approvedByAdminName}): $reasonText" else "Approved by ${p.approvedByAdminName}: $reasonText",
+                                            text = if (isBn) "অনুমোদন (${p.approvedByAdminName}): $localizedReason" else "Approved by ${p.approvedByAdminName}: $localizedReason",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -237,6 +342,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                             }
                         }
                     }
+                }
                 }
             }
         } else {
@@ -304,7 +410,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                 if (c.status == CorrectionStatus.PENDING.name && canApprove) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
-                                            onClick = { viewModel.reviewCorrection(c, true, "Approved") },
+                                            onClick = { viewModel.reviewCorrection(c, true, if (isBn) "অনুমোদিত" else "Approved") },
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -312,7 +418,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                             Text(strings.approve)
                                         }
                                         OutlinedButton(
-                                            onClick = { viewModel.reviewCorrection(c, false, "Rejected") },
+                                            onClick = { viewModel.reviewCorrection(c, false, if (isBn) "প্রত্যাখ্যাত" else "Rejected") },
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -328,17 +434,25 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
             }
         }
     }
+    }
 
     if (showCorrectionDialog) {
-        var selectedEmp by remember { mutableStateOf(state.employees.first()) }
+        var selectedEmp by remember { mutableStateOf<com.example.core.database.EmployeeEntity?>(null) }
         var showEmpPicker by remember { mutableStateOf(false) }
         var dateStr by remember { mutableStateOf(LocalDate.now(zone).toString()) }
         var type by remember { mutableStateOf(PunchEventType.OUT) }
         var hour by remember { mutableIntStateOf(18) }
         var minute by remember { mutableIntStateOf(0) }
         var reason by remember { mutableStateOf("") }
-        val selectedEmpName = if (isBn && selectedEmp.fullNameBn.isNotBlank()) selectedEmp.fullNameBn else selectedEmp.fullName
+        val currentEmp = selectedEmp
+        val selectedEmpLabel = if (currentEmp == null) {
+            if (isBn) "কর্মচারী নির্বাচন করতে ট্যাপ করুন" else "Tap to choose an employee"
+        } else {
+            val empName = if (isBn && currentEmp.fullNameBn.isNotBlank()) currentEmp.fullNameBn else currentEmp.fullName
+            "${currentEmp.employeeCode} • $empName"
+        }
         val isReasonShort = reason.trim().length < 4
+        val canSubmitCorrection = currentEmp != null && !isReasonShort
 
         AlertDialog(
             onDismissRequest = { showCorrectionDialog = false },
@@ -382,10 +496,10 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "${selectedEmp.employeeCode} • $selectedEmpName",
+                                    text = selectedEmpLabel,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (currentEmp != null) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (currentEmp != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -451,11 +565,13 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.requestCorrection(
-                            selectedEmp, dateStr, type, hour, minute, reason.trim()
-                        ) { showCorrectionDialog = false }
+                        currentEmp?.let { emp ->
+                            viewModel.requestCorrection(
+                                emp, dateStr, type, hour, minute, reason.trim()
+                            ) { showCorrectionDialog = false }
+                        }
                     },
-                    enabled = !isReasonShort,
+                    enabled = canSubmitCorrection,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text(strings.submit) }
             },
@@ -470,7 +586,7 @@ fun AttendanceTab(state: AdminUiState, viewModel: AdminViewModel) {
         if (showEmpPicker) {
             EmployeePickerDialog(
                 employees = state.employees,
-                selectedEmployeeId = selectedEmp.id,
+                selectedEmployeeId = selectedEmp?.id,
                 includeAllOption = false,
                 onSelect = { picked -> if (picked != null) selectedEmp = picked },
                 onDismiss = { showEmpPicker = false }

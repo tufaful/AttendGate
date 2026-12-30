@@ -60,25 +60,41 @@ internal object TerminalFaceProcessor {
         shouldReportNoMatch: () -> Boolean,
         antiSpoofEngine: AntiSpoofEngine? = null,
         previousBorderlineEmbedding: FloatArray? = null,
-        contextFaceBitmap: Bitmap? = null
+        contextFaceBitmap: Bitmap? = null,
+        antiSpoofAlignedBitmap: Bitmap? = null,
+        shouldReportAntiSpoof: ((liveScore: Float, threshold: Float) -> Boolean)? = null,
+        onAntiSpoofPassed: (() -> Unit)? = null
     ): FaceRecognitionOutcome {
         val antiSpoofPassed = if (antiSpoofEngine != null && config.antiSpoofingEnabled) {
+            val rawSpoofCrop = antiSpoofAlignedBitmap?.takeIf { !it.isRecycled } ?: crop
             when (
                 val spoofCheck = antiSpoofEngine.evaluate(
-                    alignedFaceBitmap = crop,
+                    alignedFaceBitmap = rawSpoofCrop,
                     sensitivity = config.antiSpoofingSensitivity,
                     enabled = true,
                     contextFaceBitmap = contextFaceBitmap
                 )
             ) {
-                is AntiSpoofResult.Spoof -> return FaceRecognitionOutcome.Failed(
-                    state = TerminalState.LIVENESS_FAILED,
-                    code = "ANTI_SPOOF_FAILED",
-                    detail = spoofCheck.reason,
-                    bestScore = spoofCheck.liveScore,
-                    thresholdUsed = config.antiSpoofingSensitivity
-                )
-                is AntiSpoofResult.Pass -> true
+                is AntiSpoofResult.Spoof -> {
+                    val confirmBlock = shouldReportAntiSpoof?.invoke(
+                        spoofCheck.liveScore,
+                        config.antiSpoofingSensitivity
+                    ) ?: true
+                    if (!confirmBlock) {
+                        return FaceRecognitionOutcome.RetryQuietly(keepLivenessForRetry = true)
+                    }
+                    return FaceRecognitionOutcome.Failed(
+                        state = TerminalState.LIVENESS_FAILED,
+                        code = "ANTI_SPOOF_FAILED",
+                        detail = spoofCheck.reason,
+                        bestScore = spoofCheck.liveScore,
+                        thresholdUsed = config.antiSpoofingSensitivity
+                    )
+                }
+                is AntiSpoofResult.Pass -> {
+                    onAntiSpoofPassed?.invoke()
+                    true
+                }
                 is AntiSpoofResult.Skipped -> true
             }
         } else {

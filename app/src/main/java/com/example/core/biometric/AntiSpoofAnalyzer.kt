@@ -124,23 +124,23 @@ object AntiSpoofAnalyzer {
         var penalty = 0f
         var primaryReason = "LIVE_VERIFIED"
 
-        if (moireEnergy > 24f) {
-            val p = ((moireEnergy - 24f) / 36f).coerceIn(0f, 0.55f)
+        if (moireEnergy > 28f) {
+            val p = ((moireEnergy - 28f) / 36f).coerceIn(0f, 0.55f)
             penalty += p
             if (p > 0.18f) primaryReason = "SCREEN_MOIRE_DETECTED"
         }
-        if (glareRatio > 0.08f) {
-            val p = ((glareRatio - 0.08f) / 0.20f).coerceIn(0f, 0.45f)
+        if (glareRatio > 0.11f) {
+            val p = ((glareRatio - 0.11f) / 0.20f).coerceIn(0f, 0.45f)
             penalty += p
             if (p > 0.18f) primaryReason = "SPECULAR_GLARE_DETECTED"
         }
-        if (borderEdgeStrength > 34f) {
-            val p = ((borderEdgeStrength - 34f) / 38f).coerceIn(0f, 0.40f)
+        if (borderEdgeStrength > 38f) {
+            val p = ((borderEdgeStrength - 38f) / 38f).coerceIn(0f, 0.40f)
             penalty += p
             if (p > 0.18f) primaryReason = "RECTANGULAR_BORDER_DETECTED"
         }
-        if (textureStd < 13f) {
-            val p = ((13f - textureStd) / 13f).coerceIn(0f, 0.55f)
+        if (textureStd < 11f) {
+            val p = ((11f - textureStd) / 11f).coerceIn(0f, 0.55f)
             penalty += p
             if (p > 0.20f) primaryReason = "FLAT_TEXTURE_REPRINT"
         }

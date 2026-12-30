@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.biometric.EnrollmentConsistencyResult
@@ -177,7 +178,8 @@ internal fun EnrollmentCameraViewport(
     onCameraError: (String) -> Unit,
     onToggleLightBoost: () -> Unit,
     onSwitchCamera: () -> Unit,
-    onRetakeSlot: (Int) -> Unit
+    onRetakeSlot: (Int) -> Unit,
+    viewportHeight: Dp = 340.dp
 ) {
     val strings = LocalAppStrings.current
     val statusColors = LocalTerminalStatusColors.current
@@ -216,7 +218,7 @@ internal fun EnrollmentCameraViewport(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(420.dp)
+                .height(viewportHeight)
                 .clip(RoundedCornerShape(12.dp))
                 .testTag("enrollment_camera_viewport")
         ) {
@@ -416,7 +418,7 @@ internal fun EnrollmentReviewSummaryCard(
                         else -> if (isBengali) "নমুনা পর্যালোচনা" else "Reviewing Samples"
                     },
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
+                    color = textColor,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -481,6 +483,8 @@ internal fun EnrollmentConsentSection(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onToggleReplaceExisting(!confirmReplaceExisting) }
                     ) {
                         Checkbox(
@@ -515,6 +519,8 @@ internal fun EnrollmentConsentSection(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggleConsent(!consentChecked) }
                 ) {
                     Checkbox(
@@ -583,7 +589,7 @@ internal fun EnrollmentCompletedCard(
             Text(
                 if (isBengali) "ফেস নিবন্ধন সম্পন্ন হয়েছে" else "Face Enrollment Completed",
                 style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
             Text(

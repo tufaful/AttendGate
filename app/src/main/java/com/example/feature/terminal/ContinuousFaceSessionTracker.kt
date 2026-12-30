@@ -43,6 +43,9 @@ class ContinuousFaceSessionTracker(
     private var noMatchTrackingId: Int? = null
     private var consecutiveNoMatchCount: Int = 0
 
+    private var antiSpoofTrackingId: Int? = null
+    private var consecutiveAntiSpoofCount: Int = 0
+
     @Synchronized
     fun isHoldingOutcome(trackingId: Int?, elapsedMs: Long): Boolean {
         val previousId = lastTrackingId
@@ -70,6 +73,13 @@ class ContinuousFaceSessionTracker(
         if (trackingId != null && noMatchTrackingId != null && trackingId != noMatchTrackingId) {
             noMatchTrackingId = null
             consecutiveNoMatchCount = 0
+            antiSpoofTrackingId = null
+            consecutiveAntiSpoofCount = 0
+            return FrameTrackingDecision.Proceed(isNewPersonInterrupt = true)
+        }
+        if (trackingId != null && antiSpoofTrackingId != null && trackingId != antiSpoofTrackingId) {
+            antiSpoofTrackingId = null
+            consecutiveAntiSpoofCount = 0
             return FrameTrackingDecision.Proceed(isNewPersonInterrupt = true)
         }
 
@@ -108,6 +118,35 @@ class ContinuousFaceSessionTracker(
     }
 
     /**
+     * Requires 2 consecutive failed frames for high-confidence spoof detections (score far below
+     * threshold) and 3 consecutive frames for borderline dips caused by lighting or motion.
+     */
+    @Synchronized
+    fun shouldReportAntiSpoof(trackingId: Int?, liveScore: Float, threshold: Float): Boolean {
+        val requiredFrames = if (liveScore < threshold * 0.45f) 2 else 3
+        if (trackingId == null) {
+            antiSpoofTrackingId = null
+            consecutiveAntiSpoofCount++
+            return consecutiveAntiSpoofCount >= requiredFrames
+        }
+        if (antiSpoofTrackingId != trackingId) {
+            antiSpoofTrackingId = trackingId
+            consecutiveAntiSpoofCount = 1
+        } else {
+            consecutiveAntiSpoofCount++
+        }
+        return consecutiveAntiSpoofCount >= requiredFrames
+    }
+
+    @Synchronized
+    fun clearAntiSpoofCounter(trackingId: Int?) {
+        if (trackingId == null || antiSpoofTrackingId == trackingId) {
+            antiSpoofTrackingId = null
+            consecutiveAntiSpoofCount = 0
+        }
+    }
+
+    /**
      * Returns true when consecutive empty frames exceed [noFaceClearDelayMs] and the face session
      * should transition back to idle READY.
      */
@@ -139,6 +178,8 @@ class ContinuousFaceSessionTracker(
         firstNoFaceAtMs = null
         noMatchTrackingId = null
         consecutiveNoMatchCount = 0
+        antiSpoofTrackingId = null
+        consecutiveAntiSpoofCount = 0
     }
 
     @Synchronized
@@ -179,5 +220,7 @@ class ContinuousFaceSessionTracker(
         firstNoFaceAtMs = null
         noMatchTrackingId = null
         consecutiveNoMatchCount = 0
+        antiSpoofTrackingId = null
+        consecutiveAntiSpoofCount = 0
     }
 }

@@ -35,13 +35,25 @@ import com.example.feature.reports.MasterBinaryAsset
 import com.example.feature.reports.MasterEmployeePhotoAsset
 import com.example.feature.reports.MasterRestoreMode
 import com.example.feature.reports.MasterRestoreSummary
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+data class LogRetentionCleanupResult(
+    val punchesRemoved: Int,
+    val auditLogsRemoved: Int,
+    val syncLogsRemoved: Int
+) {
+    val totalRemoved: Int get() = punchesRemoved + auditLogsRemoved + syncLogsRemoved
+}
 
 class AttendanceRepository(
     private val db: AttendGateDatabase,
@@ -52,6 +64,7 @@ class AttendanceRepository(
     private val pinRateLimiter: PinRateLimiter
 ) {
     private val employeeLocks = ConcurrentHashMap<String, Mutex>()
+    private val logPruneMutex = Mutex()
 
     private fun mutexForEmployee(employeeId: String): Mutex =
         employeeLocks.getOrPut(employeeId) { Mutex() }
@@ -86,11 +99,20 @@ class AttendanceRepository(
     val activeEmployeesFlow: Flow<List<EmployeeEntity>> = db.employeeDao().observeActive()
     val activeEnrollmentsFlow: Flow<List<FaceEnrollmentEntity>> = db.faceEnrollmentDao().observeAllActive()
     val allShiftsFlow: Flow<List<ShiftEntity>> = db.shiftDao().observeAll()
-    val recentPunchesFlow: Flow<List<PunchEventEntity>> = db.punchEventDao().observeRecent(250)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val displayLogLimitFlow: Flow<Int> = prefsStore.configFlow
+        .map { it.maxSavedLogs.coerceIn(50, 500) }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val recentPunchesFlow: Flow<List<PunchEventEntity>> = displayLogLimitFlow
+        .flatMapLatest { limit -> db.punchEventDao().observeRecent(limit) }
     val latestPunchFlow: Flow<PunchEventEntity?> = db.punchEventDao().observeLatest()
     val correctionsFlow: Flow<List<AttendanceCorrectionEntity>> = db.correctionDao().observeAll()
     val pendingCorrectionCountFlow: Flow<Int> = db.correctionDao().observePendingCount()
-    val auditLogsFlow = db.syncAndAuditDao().observeAuditLogs()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val auditLogsFlow: Flow<List<AuditLogEntity>> = displayLogLimitFlow
+        .flatMapLatest { limit -> db.syncAndAuditDao().observeAuditLogs(limit) }
 
     fun observePunchesForDate(dateLocal: String): Flow<List<PunchEventEntity>> =
         db.punchEventDao().observeByDate(dateLocal)
@@ -418,6 +440,7 @@ class AttendanceRepository(
                 if (db.punchEventDao().insertImmutable(event) == -1L) {
                     return PunchSubmissionResult.Duplicate(employee, decision.eventType, config.duplicateCooldownSeconds)
                 }
+                prunePunchLogsOnly(config)
                 if (method == VerificationMethod.ADMIN_APPROVAL && approver != null) {
                     logAudit("ADMIN", approver.id, approver.fullName, "ADMIN_APPROVED_PUNCH", "PUNCH_EVENT", event.eventUuid, "${event.eventType} approved for ${employee.employeeCode}: $approvalReason")
                 }
@@ -509,6 +532,7 @@ class AttendanceRepository(
                 createdAtUtcMs = now
             )
             db.punchEventDao().insertImmutable(adjustmentEvent)
+            prunePunchLogsOnly(config)
         }
         logAudit("ADMIN", actor.id, actor.fullName, "CORRECTION_$nextStatus", "CORRECTION", correction.id, "${nextStatus.lowercase()} correction for ${correction.employeeCode}")
     }
@@ -529,6 +553,61 @@ class AttendanceRepository(
         val removed = db.faceEnrollmentDao().purgeExpired(timeProvider.currentTimeMillis())
         logAudit("ADMIN", actor.id, actor.fullName, "RETENTION_PURGE", "FACE_ENROLLMENT", "batch", "Purged $removed expired biometric enrollments")
         return removed
+    }
+
+    suspend fun enforceLogRetention(overrideConfig: TerminalConfig? = null): LogRetentionCleanupResult =
+        logPruneMutex.withLock {
+            val config = overrideConfig ?: prefsStore.getConfig()
+            val maxDays = config.logRetentionDays.coerceIn(7, 365)
+            val maxCount = config.maxSavedLogs.coerceIn(50, 5000)
+            val cutoffMs = timeProvider.currentTimeMillis() - (maxDays.toLong() * 86_400_000L)
+            val punchesRemoved = db.punchEventDao().deleteOlderThan(cutoffMs) +
+                db.punchEventDao().trimToMaxCount(maxCount)
+            val auditRemoved = db.syncAndAuditDao().deleteAuditLogsOlderThan(cutoffMs) +
+                db.syncAndAuditDao().trimAuditLogsToMaxCount(maxCount)
+            val syncRemoved = db.syncAndAuditDao().deleteSyncLogsOlderThan(cutoffMs) +
+                db.syncAndAuditDao().trimSyncLogsToMaxCount(maxCount)
+            LogRetentionCleanupResult(
+                punchesRemoved = punchesRemoved,
+                auditLogsRemoved = auditRemoved,
+                syncLogsRemoved = syncRemoved
+            )
+        }
+
+    suspend fun cleanupLogsNow(actor: AdminUserEntity): LogRetentionCleanupResult {
+        authOps.requirePermission(actor, AdminPermission.CONFIGURE_TERMINAL)
+        val result = enforceLogRetention()
+        val cfg = prefsStore.getConfig()
+        logAudit(
+            "ADMIN",
+            actor.id,
+            actor.fullName,
+            "LOG_RETENTION_CLEANUP",
+            "LOGS",
+            "batch",
+            "Removed ${result.punchesRemoved} punch, ${result.auditLogsRemoved} audit, ${result.syncLogsRemoved} sync log(s) (max ${cfg.logRetentionDays}d / ${cfg.maxSavedLogs})"
+        )
+        return result
+    }
+
+    private suspend fun prunePunchLogsOnly(config: TerminalConfig) {
+        logPruneMutex.withLock {
+            val maxDays = config.logRetentionDays.coerceIn(7, 365)
+            val maxCount = config.maxSavedLogs.coerceIn(50, 5000)
+            val cutoffMs = timeProvider.currentTimeMillis() - (maxDays.toLong() * 86_400_000L)
+            db.punchEventDao().deleteOlderThan(cutoffMs)
+            db.punchEventDao().trimToMaxCount(maxCount)
+        }
+    }
+
+    private suspend fun pruneAuditLogsOnly(config: TerminalConfig) {
+        logPruneMutex.withLock {
+            val maxDays = config.logRetentionDays.coerceIn(7, 365)
+            val maxCount = config.maxSavedLogs.coerceIn(50, 5000)
+            val cutoffMs = timeProvider.currentTimeMillis() - (maxDays.toLong() * 86_400_000L)
+            db.syncAndAuditDao().deleteAuditLogsOlderThan(cutoffMs)
+            db.syncAndAuditDao().trimAuditLogsToMaxCount(maxCount)
+        }
     }
 
     suspend fun restoreFromBackup(
@@ -562,7 +641,8 @@ class AttendanceRepository(
         targetId: String,
         summary: String
     ) {
-        val terminalId = runCatching { prefsStore.getConfig().terminalId }.getOrDefault("AG-K40-01")
+        val cfg = runCatching { prefsStore.getConfig() }.getOrNull()
+        val terminalId = cfg?.terminalId ?: "AG-K40-01"
         db.syncAndAuditDao().insertAuditLog(
             AuditLogEntity(
                 id = UUID.randomUUID().toString(),
@@ -577,6 +657,9 @@ class AttendanceRepository(
                 timestampUtcMs = Instant.ofEpochMilli(timeProvider.currentTimeMillis()).toEpochMilli()
             )
         )
+        if (cfg != null) {
+            pruneAuditLogsOnly(cfg)
+        }
     }
 
     // endregion

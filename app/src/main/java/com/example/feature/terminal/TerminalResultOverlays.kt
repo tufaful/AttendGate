@@ -415,7 +415,7 @@ internal fun FullScreenDuplicateOverlay(
                             text = detailText,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = statusColors.warningOnContainer,
+                            color = MaterialTheme.colorScheme.onBackground,
                             textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center
                         )
                         Text(

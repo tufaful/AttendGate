@@ -370,6 +370,15 @@ fun AdminAuthScreen(
                             }
                         }
 
+                        Text(
+                            text = if (isBn) {
+                                "নিরাপত্তা নোট: অ্যাপটি ১০০% অফলাইন হওয়ায় পিন ভুলে গেলে রিসেট করার সুবিধা নেই। পিন নিরাপদে সংরক্ষণ করুন এবং নিয়মিত মাস্টার ব্যাকআপ নিন।"
+                            } else {
+                                "Security note: AttendGate is 100% offline, so forgotten PINs cannot be reset remotely. Keep your PIN safe and take regular Master Backups."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.height(2.dp))
                         Button(
                             onClick = {

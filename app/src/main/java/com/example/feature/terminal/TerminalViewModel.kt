@@ -575,7 +575,14 @@ class TerminalViewModel(
                         shouldReportNoMatch = { sessionTracker.shouldReportNoMatch(capturedTrackingId) },
                         antiSpoofEngine = antiSpoofEngine,
                         previousBorderlineEmbedding = pendingBorderlineEmbedding,
-                        contextFaceBitmap = contextCrop
+                        contextFaceBitmap = contextCrop,
+                        antiSpoofAlignedBitmap = crop,
+                        shouldReportAntiSpoof = { score, thr ->
+                            sessionTracker.shouldReportAntiSpoof(capturedTrackingId, score, thr)
+                        },
+                        onAntiSpoofPassed = {
+                            sessionTracker.clearAntiSpoofCounter(capturedTrackingId)
+                        }
                     )
                 ) {
                     is FaceRecognitionOutcome.Matched -> {

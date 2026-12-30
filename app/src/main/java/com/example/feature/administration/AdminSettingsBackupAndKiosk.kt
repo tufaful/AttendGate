@@ -70,7 +70,10 @@ internal fun KioskSecurityCard(
     canConfig: Boolean,
     isBn: Boolean,
     onStartLockTask: () -> Unit,
-    onStopLockTask: () -> Unit
+    onStopLockTask: () -> Unit,
+    collapsible: Boolean = false,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
@@ -79,8 +82,13 @@ internal fun KioskSecurityCard(
 
     ExecutiveSectionCard(
         title = strings.kioskSecurity,
+        subtitle = if (isBn) "ফুল-স্ক্রিন লক টাস্ক ও অটো-লগআউট সময়" else "Lock Task Mode & idle session timeout",
         icon = Icons.Filled.Security,
-        accent = statusColors.warning
+        accent = statusColors.warning,
+        summaryBadge = if (isBn) "${formatLocalizedNumber(cfg.adminSessionTimeoutMinutes, language)} মি." else "${cfg.adminSessionTimeoutMinutes}m",
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
         Text(
             text = if (isBn) {
@@ -156,14 +164,23 @@ internal fun BackupAndAdminsCard(
     onMasterRestoreClick: () -> Unit,
     onJsonExportClick: () -> Unit,
     onJsonRestoreClick: () -> Unit,
-    onAddAdminClick: () -> Unit
+    onAddAdminClick: () -> Unit,
+    collapsible: Boolean = false,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val statusColors = LocalTerminalStatusColors.current
 
     ExecutiveSectionCard(
         title = if (isBn) "ব্যাকআপ, রিস্টোর ও অ্যাডমিন অ্যাকাউন্ট" else "Backup, Recovery & Administrators",
-        icon = Icons.Filled.Backup
+        subtitle = if (isBn) "মাস্টার AES-256 ব্যাকআপ, JSON ও অ্যাডমিন তালিকা" else "AES-256 master backup, JSON & admin accounts",
+        icon = Icons.Filled.Backup,
+        summaryBadge = if (isBn) "${localizedNumber(state.admins.size, language)} অ্যাডমিন" else "${state.admins.size} Admins",
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
         if (canBackup) {
             Surface(

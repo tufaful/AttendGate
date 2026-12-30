@@ -216,7 +216,7 @@ interface FaceEnrollmentDao {
 @Dao
 interface PunchEventDao {
     @Query("SELECT * FROM punch_events ORDER BY captureTimestampUtcMs DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 200): Flow<List<PunchEventEntity>>
+    fun observeRecent(limit: Int = 300): Flow<List<PunchEventEntity>>
 
     @Query("SELECT * FROM punch_events WHERE attendanceDateLocal = :dateLocal ORDER BY captureTimestampUtcMs DESC")
     fun observeByDate(dateLocal: String): Flow<List<PunchEventEntity>>
@@ -257,6 +257,24 @@ interface PunchEventDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertImmutableAll(events: List<PunchEventEntity>): List<Long>
+
+    @Query("DELETE FROM punch_events WHERE captureTimestampUtcMs < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long): Int
+
+    @Query(
+        """
+        DELETE FROM punch_events
+        WHERE eventUuid NOT IN (
+            SELECT eventUuid FROM punch_events
+            ORDER BY captureTimestampUtcMs DESC
+            LIMIT :maxCount
+        )
+        """
+    )
+    suspend fun trimToMaxCount(maxCount: Int): Int
+
+    @Query("SELECT COUNT(*) FROM punch_events")
+    suspend fun countAll(): Int
 
     @Query("DELETE FROM punch_events")
     suspend fun deleteAll()
@@ -331,8 +349,8 @@ interface AttendanceCorrectionDao {
 
 @Dao
 interface SyncAndAuditDao {
-    @Query("SELECT * FROM device_sync_logs ORDER BY startedAtUtcMs DESC LIMIT 100")
-    fun observeSyncLogs(): Flow<List<DeviceSyncLogEntity>>
+    @Query("SELECT * FROM device_sync_logs ORDER BY startedAtUtcMs DESC LIMIT :limit")
+    fun observeSyncLogs(limit: Int = 300): Flow<List<DeviceSyncLogEntity>>
 
     @Query("SELECT * FROM device_sync_logs ORDER BY startedAtUtcMs ASC")
     suspend fun getAllSyncLogs(): List<DeviceSyncLogEntity>
@@ -343,11 +361,26 @@ interface SyncAndAuditDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllSyncLogs(logs: List<DeviceSyncLogEntity>)
 
+    @Query("DELETE FROM device_sync_logs WHERE startedAtUtcMs < :cutoffMs")
+    suspend fun deleteSyncLogsOlderThan(cutoffMs: Long): Int
+
+    @Query(
+        """
+        DELETE FROM device_sync_logs
+        WHERE id NOT IN (
+            SELECT id FROM device_sync_logs
+            ORDER BY startedAtUtcMs DESC
+            LIMIT :maxCount
+        )
+        """
+    )
+    suspend fun trimSyncLogsToMaxCount(maxCount: Int): Int
+
     @Query("DELETE FROM device_sync_logs")
     suspend fun deleteAllSyncLogs()
 
-    @Query("SELECT * FROM audit_logs ORDER BY timestampUtcMs DESC LIMIT 200")
-    fun observeAuditLogs(): Flow<List<AuditLogEntity>>
+    @Query("SELECT * FROM audit_logs ORDER BY timestampUtcMs DESC LIMIT :limit")
+    fun observeAuditLogs(limit: Int = 300): Flow<List<AuditLogEntity>>
 
     @Query("SELECT * FROM audit_logs ORDER BY timestampUtcMs ASC")
     suspend fun getAllAuditLogs(): List<AuditLogEntity>
@@ -360,6 +393,21 @@ interface SyncAndAuditDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllAuditLogs(logs: List<AuditLogEntity>)
+
+    @Query("DELETE FROM audit_logs WHERE timestampUtcMs < :cutoffMs")
+    suspend fun deleteAuditLogsOlderThan(cutoffMs: Long): Int
+
+    @Query(
+        """
+        DELETE FROM audit_logs
+        WHERE id NOT IN (
+            SELECT id FROM audit_logs
+            ORDER BY timestampUtcMs DESC
+            LIMIT :maxCount
+        )
+        """
+    )
+    suspend fun trimAuditLogsToMaxCount(maxCount: Int): Int
 
     @Query("DELETE FROM audit_logs")
     suspend fun deleteAllAuditLogs()

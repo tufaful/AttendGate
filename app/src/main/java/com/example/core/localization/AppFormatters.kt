@@ -20,6 +20,24 @@ fun formatLocalizedHourMinute(hour: Int, minute: Int, language: AppLanguage): St
 fun formatLocalizedDateText(isoDate: String, language: AppLanguage): String =
     if (language == AppLanguage.BENGALI) toBengaliDigits(isoDate) else isoDate
 
+fun formatLocalizedTextDigits(text: String, language: AppLanguage): String =
+    if (language == AppLanguage.BENGALI) toBengaliDigits(text) else text
+
+fun formatLocalizedDayShort(dayOfWeek: java.time.DayOfWeek, language: AppLanguage): String {
+    if (language != AppLanguage.BENGALI) {
+        return dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH).take(3)
+    }
+    return when (dayOfWeek) {
+        java.time.DayOfWeek.SATURDAY -> "শনি"
+        java.time.DayOfWeek.SUNDAY -> "রবি"
+        java.time.DayOfWeek.MONDAY -> "সোম"
+        java.time.DayOfWeek.TUESDAY -> "মঙ্গল"
+        java.time.DayOfWeek.WEDNESDAY -> "বুধ"
+        java.time.DayOfWeek.THURSDAY -> "বৃহঃ"
+        java.time.DayOfWeek.FRIDAY -> "শুক্র"
+    }
+}
+
 fun formatLocalizedPunchType(eventType: String, strings: AppStrings): String = when (eventType) {
     "IN" -> strings.checkIn
     "OUT" -> strings.checkOut

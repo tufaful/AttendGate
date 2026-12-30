@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -67,7 +68,15 @@ fun ShiftsTab(state: AdminUiState, viewModel: AdminViewModel) {
     var editingShift by remember { mutableStateOf<ShiftEntity?>(null) }
     var pendingDeleteShift by remember { mutableStateOf<ShiftEntity?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 840.dp)
+    ) {
         if (state.shifts.isEmpty()) {
             ExecutiveEmptyState(
                 icon = Icons.Filled.AccessTime,
@@ -174,6 +183,7 @@ fun ShiftsTab(state: AdminUiState, viewModel: AdminViewModel) {
                 Icon(Icons.Filled.Add, contentDescription = strings.addShift)
             }
         }
+    }
     }
 
     if (showCreateDialog || editingShift != null) {

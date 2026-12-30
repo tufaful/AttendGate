@@ -49,7 +49,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import com.example.core.biometric.BiometricModelOption
+import com.example.core.biometric.HardwareAccelerationMode
+import com.example.core.biometric.ModelNormalizationMode
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
@@ -63,25 +72,41 @@ internal fun TfliteModelSelectorSection(
     canConfig: Boolean,
     onImportClick: () -> Unit,
     onSelectModel: (String) -> Unit,
-    onDeleteCustomModel: (String) -> Unit
+    onDeleteCustomModel: (String) -> Unit,
+    onSelectNormalization: (ModelNormalizationMode) -> Unit,
+    onSelectHardwareAcceleration: (HardwareAccelerationMode) -> Unit,
+    collapsible: Boolean = false,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
     val isBn = language == AppLanguage.BENGALI
     val statusColors = LocalTerminalStatusColors.current
+    val cfg = state.config
 
     var pendingSwitchModel by remember { mutableStateOf<BiometricModelOption?>(null) }
     var pendingDeleteModel by remember { mutableStateOf<BiometricModelOption?>(null) }
 
+    val backendSummary = when (state.modelInfo.activeBackend) {
+        "GPU" -> "GPU"
+        "CPU_FALLBACK" -> "CPU"
+        else -> "CPU"
+    }
+
     ExecutiveSectionCard(
-        title = if (isBn) "ফেস রিকগনিশন মডেল (TFLite)" else "Face Recognition Model (TFLite)",
+        title = if (isBn) "ফেস রিকগনিশন মডেল ও হার্ডওয়্যার (TFLite)" else "Face Recognition Model & Hardware (TFLite)",
         subtitle = if (isBn) {
-            "বিল্ট-ইন ডিফল্ট ও কাস্টম মডেল নির্বাচন করুন"
+            "বিল্ট-ইন ও কাস্টম মডেল, নরমালাইজেশন এবং GPU/CPU"
         } else {
-            "Select between permanent built-in & custom models"
+            "Built-in & custom models, normalization & GPU/CPU acceleration"
         },
         icon = Icons.Filled.Memory,
-        accent = if (state.modelInfo.isAvailable) statusColors.verified else statusColors.warning
+        accent = if (state.modelInfo.isAvailable) statusColors.verified else statusColors.warning,
+        summaryBadge = if (state.modelInfo.isAvailable) backendSummary else strings.modelStatusMissing,
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
         // Summary header row
         Row(
@@ -187,6 +212,75 @@ internal fun TfliteModelSelectorSection(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        HorizontalDivider(color = statusColors.borderSubtle)
+
+        Text(
+            text = if (isBn) "মডেল ইনপুট নরমালাইজেশন (.tflite)" else "Model Input Normalization (.tflite)",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                ModelNormalizationMode.MINUS_ONE_TO_ONE to (if (isBn) "[-1, 1] স্ট্যান্ডার্ড" else "[-1, 1] Standard"),
+                ModelNormalizationMode.ZERO_TO_ONE to (if (isBn) "[0, 1] ইউনিট" else "[0, 1] Unit"),
+                ModelNormalizationMode.FACE_NET_WHITENING to (if (isBn) "FaceNet হোয়াইটেনিং" else "FaceNet Whiten")
+            ).forEach { (mode, label) ->
+                FilterChip(
+                    selected = cfg.modelNormalizationMode == mode,
+                    onClick = { if (canConfig) onSelectNormalization(mode) },
+                    enabled = canConfig,
+                    label = { Text(label) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("norm_mode_${mode.name.lowercase()}")
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isBn) "হার্ডওয়্যার অ্যাক্সিলারেশন" else "Hardware Acceleration",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            StatusBadge(
+                text = when (state.modelInfo.activeBackend) {
+                    "GPU" -> if (isBn) "সক্রিয়: GPU" else "Active: GPU"
+                    "CPU_FALLBACK" -> if (isBn) "CPU (ফলব্যাক)" else "Active: CPU Fallback"
+                    else -> if (isBn) "সক্রিয়: CPU" else "Active: CPU"
+                },
+                color = if (state.modelInfo.activeBackend == "GPU") statusColors.verified else statusColors.info
+            )
+        }
+        val hwOptions = listOf(
+            Triple(HardwareAccelerationMode.AUTO_GPU_FALLBACK, if (isBn) "অটো (GPU/CPU)" else "Auto GPU/CPU", "hw_accel_auto_gpu"),
+            Triple(HardwareAccelerationMode.CPU_ONLY, if (isBn) "শুধু CPU" else "CPU Only", "hw_accel_cpu_only")
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            hwOptions.forEachIndexed { idx, (mode, label, tag) ->
+                SegmentedButton(
+                    selected = cfg.hardwareAccelerationMode == mode,
+                    onClick = { if (canConfig) onSelectHardwareAcceleration(mode) },
+                    enabled = canConfig,
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = hwOptions.size),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(tag)
+                ) {
+                    Text(label, maxLines = 1)
+                }
             }
         }
     }

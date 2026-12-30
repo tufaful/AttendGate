@@ -47,11 +47,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import com.example.core.common.ClockIntegrityTracker
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.formatLocalizedDateText
+import com.example.core.localization.formatLocalizedTextDigits
 import com.example.feature.reports.ErpExportFormat
 import com.example.feature.reports.ReportGenerator
 import com.example.feature.reports.ReportType
@@ -63,6 +67,9 @@ fun ReportsTab(state: AdminUiState, viewModel: AdminViewModel) {
     val language = LocalAppLanguage.current
     val isBn = language == AppLanguage.BENGALI
     val statusColors = LocalTerminalStatusColors.current
+    val zone = remember(state.config.organizationTimezone) {
+        ClockIntegrityTracker.safeZoneId(state.config.organizationTimezone)
+    }
     var startDate by remember(state.reportStartDate) { mutableStateOf(state.reportStartDate) }
     var endDate by remember(state.reportEndDate) { mutableStateOf(state.reportEndDate) }
     var showEmployeePicker by remember { mutableStateOf(false) }
@@ -92,8 +99,14 @@ fun ReportsTab(state: AdminUiState, viewModel: AdminViewModel) {
         }
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 840.dp),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -112,7 +125,7 @@ fun ReportsTab(state: AdminUiState, viewModel: AdminViewModel) {
                         FilterChip(
                             selected = state.reportType == type,
                             onClick = {
-                                val today = LocalDate.now()
+                                val today = LocalDate.now(zone)
                                 val s = if (type == ReportType.MONTHLY) today.withDayOfMonth(1).toString() else startDate
                                 val e = if (type == ReportType.MONTHLY) today.toString() else endDate
                                 val empId = if (type == ReportType.EMPLOYEE) state.reportEmployeeId else null
@@ -360,7 +373,7 @@ fun ReportsTab(state: AdminUiState, viewModel: AdminViewModel) {
                                     modifier = Modifier.weight(1f)
                                 )
                                 StatusBadge(
-                                    text = if (isBn) "পাঞ্চ: ${formatLocalizedDateText(r.status, language)}" else "${r.status} punches",
+                                    text = if (isBn) "পাঞ্চ: ${formatLocalizedTextDigits(r.status, language)}" else "${r.status} punches",
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -371,7 +384,7 @@ fun ReportsTab(state: AdminUiState, viewModel: AdminViewModel) {
                             )
                             Text(
                                 text = if (isBn) {
-                                    "সক্রিয় কর্মী: ${formatLocalizedDateText(r.employeeName, language)}  •  উপস্থিত: ${formatLocalizedDateText(r.department, language)}  •  বিলম্ব: ${formatLocalizedDateText(r.metricA, language)}  •  ওটি: ${formatLocalizedDateText(r.metricB, language)} মি."
+                                    "সক্রিয় কর্মী: ${formatLocalizedTextDigits(r.employeeName, language)}  •  উপস্থিত: ${formatLocalizedTextDigits(r.department, language)}  •  বিলম্ব: ${formatLocalizedTextDigits(r.metricA, language)}  •  ওটি: ${formatLocalizedTextDigits(r.metricB, language)} মি."
                                 } else {
                                     "Staff: ${r.employeeName}  •  Present: ${r.department}  •  Late: ${r.metricA}  •  OT: ${r.metricB}m"
                                 },
@@ -401,16 +414,17 @@ fun ReportsTab(state: AdminUiState, viewModel: AdminViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    "${formatLocalizedDateText(r.metricA, language)}  |  ${formatLocalizedDateText(r.metricB, language)}",
+                                    "${formatLocalizedTextDigits(r.metricA, language)}  |  ${formatLocalizedTextDigits(r.metricB, language)}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
-                            StatusBadge(formatLocalizedDateText(r.status, language), MaterialTheme.colorScheme.primary)
+                            StatusBadge(formatLocalizedTextDigits(r.status, language), MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
         }
+    }
     }
 
     if (showEmployeePicker) {

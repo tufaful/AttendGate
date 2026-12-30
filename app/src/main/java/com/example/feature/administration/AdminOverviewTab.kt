@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import com.example.core.common.ClockIntegrityTracker
 import com.example.core.database.AdminPermission
@@ -65,10 +66,11 @@ import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.formatLocalizedDate
+import com.example.core.localization.formatLocalizedDayShort
 import com.example.core.localization.formatLocalizedNumber
+import com.example.core.localization.formatLocalizedTextDigits
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
@@ -131,8 +133,8 @@ fun OverviewTab(state: AdminUiState, viewModel: AdminViewModel) {
             val list = grouped[key].orEmpty()
             DailyPunchBucket(
                 dateKey = key,
-                shortLabel = d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).take(3),
-                fullDateLabel = d.format(dateFmt),
+                shortLabel = formatLocalizedDayShort(d.dayOfWeek, language),
+                fullDateLabel = formatLocalizedTextDigits(d.format(dateFmt), language),
                 totalCount = list.size,
                 inCount = list.count { it.eventType == PunchEventType.IN.name || it.eventType == PunchEventType.BREAK_IN.name },
                 outCount = list.count { it.eventType == PunchEventType.OUT.name || it.eventType == PunchEventType.BREAK_OUT.name },
@@ -162,11 +164,17 @@ fun OverviewTab(state: AdminUiState, viewModel: AdminViewModel) {
         TerminalPunchMode.AUTO -> if (isBn) "অটো মোড" else "AUTO MODE"
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 840.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Header strip with live mode selector & refresh action
         item {
             Row(
@@ -599,6 +607,7 @@ fun OverviewTab(state: AdminUiState, viewModel: AdminViewModel) {
                     }
                 }
             }
+        }
         }
     }
 }

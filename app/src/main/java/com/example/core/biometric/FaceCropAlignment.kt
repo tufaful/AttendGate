@@ -290,5 +290,30 @@ object FaceCropAlignment {
         return ContextCropRect(left = l, top = t, right = r, bottom = b)
     }
 
+    /**
+     * Computes a square context crop centered on the face at the full target [scale] (default 2.7x)
+     * without shrinking the scale when the face approaches a frame boundary or sits close to the lens.
+     * Callers draw onto a neutral mid-gray canvas so out-of-bounds margins stay harmless to PAD models.
+     */
+    fun computePaddedContextSquareCropRect(
+        boxLeft: Float,
+        boxTop: Float,
+        boxRight: Float,
+        boxBottom: Float,
+        scale: Float = 2.7f
+    ): ContextCropRect {
+        val boxW = (boxRight - boxLeft).coerceAtLeast(16f)
+        val boxH = (boxBottom - boxTop).coerceAtLeast(16f)
+        val side = max(boxW, boxH) * scale.coerceAtLeast(1f)
+        val centerX = (boxLeft + boxRight) * 0.5f
+        val centerY = (boxTop + boxBottom) * 0.5f
+        val half = side * 0.5f
+        val l = (centerX - half).toInt()
+        val t = (centerY - half).toInt()
+        val r = (centerX + half).toInt().coerceAtLeast(l + 1)
+        val b = (centerY + half).toInt().coerceAtLeast(t + 1)
+        return ContextCropRect(left = l, top = t, right = r, bottom = b)
+    }
+
     private data class Quad(val a: Float, val b: Float, val c: Float, val d: Float)
 }

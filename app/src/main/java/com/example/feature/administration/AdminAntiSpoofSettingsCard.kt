@@ -71,7 +71,10 @@ internal fun AntiSpoofingSettingsCard(
     onImportAntiSpoofModel: () -> Unit,
     onSelectAntiSpoofModel: (String) -> Unit,
     onDeleteAntiSpoofModel: (String) -> Unit,
-    onUpdateModelConfig: (String, PadInputFormat, Float) -> Unit
+    onUpdateModelConfig: (String, PadInputFormat, Float) -> Unit,
+    collapsible: Boolean = false,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val statusColors = LocalTerminalStatusColors.current
@@ -84,6 +87,14 @@ internal fun AntiSpoofingSettingsCard(
     var pendingDeleteModel by remember { mutableStateOf<AntiSpoofModelOption?>(null) }
     var pendingConfigModel by remember { mutableStateOf<AntiSpoofModelOption?>(null) }
 
+    val statusSummary = if (!cfg.antiSpoofingEnabled) {
+        if (isBn) "বন্ধ" else "Off"
+    } else if (padInfo.isModelLoaded) {
+        if (isBn) "হাইব্রিড চালু" else "Hybrid On"
+    } else {
+        if (isBn) "সিগন্যাল" else "Signal"
+    }
+
     ExecutiveSectionCard(
         title = if (isBn) "অ্যান্টি-স্পুফিং মডেল লাইব্রেরি (PAD)" else "Anti-Spoofing Model Library (PAD)",
         subtitle = if (isBn) {
@@ -92,7 +103,11 @@ internal fun AntiSpoofingSettingsCard(
             "Select between permanent built-in MiniFASNetV2 & custom PAD models"
         },
         icon = Icons.Filled.Security,
-        accent = if (padInfo.isModelLoaded) statusColors.verified else statusColors.warning
+        accent = if (cfg.antiSpoofingEnabled && padInfo.isModelLoaded) statusColors.verified else statusColors.warning,
+        summaryBadge = statusSummary,
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
         ToggleLine(
             label = if (isBn) "প্যাসিভ অ্যান্টি-স্পুফিং চালু রাখুন" else "Enable Passive Anti-Spoofing",
@@ -104,9 +119,9 @@ internal fun AntiSpoofingSettingsCard(
 
         Text(
             text = if (isBn) {
-                "সংবেদনশীলতা: ${formatLocalizedDecimal(sensitivity, 2, language)} (প্রস্তাবিত ০.৫৫)"
+                "সংবেদনশীলতা: ${formatLocalizedDecimal(sensitivity, 2, language)} (প্রস্তাবিত ০.৪৮)"
             } else {
-                "Detection Sensitivity: ${formatLocalizedDecimal(sensitivity, 2, language)} (recommended 0.55)"
+                "Detection Sensitivity: ${formatLocalizedDecimal(sensitivity, 2, language)} (recommended 0.48)"
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (cfg.antiSpoofingEnabled) {

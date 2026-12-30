@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -45,6 +46,7 @@ fun CameraPreviewSurface(
     observedLuma: Float? = null,
     faceBoxNormalized: RectF? = null,
     adaptiveExposureEnabled: Boolean = true,
+    autoFocusEnabled: Boolean = true,
     lightBoostEnabled: Boolean = false
 ) {
     val context = LocalContext.current
@@ -71,6 +73,7 @@ fun CameraPreviewSurface(
     var currentExposureIdx by remember { mutableIntStateOf(0) }
     var lastExposureAdjustMs by remember { mutableLongStateOf(0L) }
     var lastMeteringMs by remember { mutableLongStateOf(0L) }
+    var lastMeteringTarget by remember { mutableStateOf<FaceMeteringTarget?>(null) }
 
     DisposableEffect(lifecycleOwner, useFrontCamera, analyzer) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
@@ -102,7 +105,7 @@ fun CameraPreviewSurface(
                     val resolutionSelector = ResolutionSelector.Builder()
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                Size(1280, 720),
+                                Size(640, 480),
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
                             )
                         )
@@ -132,6 +135,8 @@ fun CameraPreviewSurface(
         onDispose {
             isDisposed = true
             boundCamera = null
+            lastMeteringTarget = null
+            lastMeteringMs = 0L
             runCatching { boundImageAnalysis?.clearAnalyzer() }
             boundImageAnalysis = null
             runCatching { cameraProvider?.unbindAll() }
@@ -184,26 +189,72 @@ fun CameraPreviewSurface(
         }
     }
 
-    // Face-centered AE/AWB metering so strong backlighting (windows/doorways) does not darken the face
-    LaunchedEffect(boundCamera, faceBoxNormalized, adaptiveExposureEnabled) {
-        if (!adaptiveExposureEnabled) return@LaunchedEffect
+    // Smart face-centered AF/AE/AWB metering:
+    // - Locks AF onto the active face on arrival (decoupled from adaptiveExposureEnabled)
+    // - Applies deadband + cooldown so slight jitters never cause lens hunting mid-scan
+    // - Falls back gracefully to AE/AWB on fixed-focus cameras that do not support FLAG_AF
+    LaunchedEffect(boundCamera, faceBoxNormalized, adaptiveExposureEnabled, autoFocusEnabled) {
+        if (!autoFocusEnabled && !adaptiveExposureEnabled) return@LaunchedEffect
         val cam = boundCamera ?: return@LaunchedEffect
         val box = faceBoxNormalized ?: return@LaunchedEffect
         val w = previewView.width
         val h = previewView.height
         if (w <= 0 || h <= 0) return@LaunchedEffect
+
+        val target = FaceFocusMeteringPolicy.toTarget(box.left, box.top, box.right, box.bottom)
         val now = SystemClock.elapsedRealtime()
-        if (now - lastMeteringMs < 1_500L) return@LaunchedEffect
-        lastMeteringMs = now
+        val elapsed = if (lastMeteringMs == 0L) Long.MAX_VALUE else now - lastMeteringMs
+        if (!FaceFocusMeteringPolicy.shouldTrigger(target, lastMeteringTarget, elapsed)) {
+            return@LaunchedEffect
+        }
 
         val pt = previewView.meteringPointFactory.createPoint(
-            box.centerX().coerceIn(0.1f, 0.9f) * w,
-            box.centerY().coerceIn(0.1f, 0.9f) * h
+            target.centerX * w,
+            target.centerY * h,
+            target.pointSize
         )
-        val action = FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB)
+        val desiredFlags = FaceFocusMeteringPolicy.computeFlags(
+            autoFocusFlag = FocusMeteringAction.FLAG_AF,
+            autoExposureFlag = FocusMeteringAction.FLAG_AE,
+            autoWhiteBalanceFlag = FocusMeteringAction.FLAG_AWB,
+            includeAf = autoFocusEnabled,
+            includeAeAwb = adaptiveExposureEnabled
+        )
+        if (desiredFlags == 0) return@LaunchedEffect
+
+        val primaryAction = FocusMeteringAction.Builder(pt, desiredFlags)
             .setAutoCancelDuration(3, TimeUnit.SECONDS)
             .build()
-        runCatching { cam.cameraControl.startFocusAndMetering(action) }
+
+        val actionToRun = if (cam.cameraInfo.isFocusMeteringSupported(primaryAction)) {
+            primaryAction
+        } else if (adaptiveExposureEnabled) {
+            val fallbackAction = FocusMeteringAction.Builder(
+                pt,
+                FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
+            )
+                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                .build()
+            if (cam.cameraInfo.isFocusMeteringSupported(fallbackAction)) fallbackAction else null
+        } else {
+            null
+        } ?: return@LaunchedEffect
+
+        lastMeteringMs = now
+        lastMeteringTarget = target
+        runCatching { cam.cameraControl.startFocusAndMetering(actionToRun) }
+    }
+
+    // Release face focus/metering lock shortly after the person leaves so continuous AF resumes for the next user
+    val hasFace = faceBoxNormalized != null
+    LaunchedEffect(boundCamera, hasFace) {
+        if (hasFace) return@LaunchedEffect
+        val cam = boundCamera ?: return@LaunchedEffect
+        if (lastMeteringTarget == null) return@LaunchedEffect
+        delay(FaceFocusMeteringPolicy.CLEAR_DELAY_MS)
+        lastMeteringTarget = null
+        lastMeteringMs = 0L
+        runCatching { cam.cameraControl.cancelFocusAndMetering() }
     }
 
     DisposableEffect(Unit) {

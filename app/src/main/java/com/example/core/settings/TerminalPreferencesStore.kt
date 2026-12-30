@@ -42,8 +42,9 @@ data class TerminalConfig(
     val livenessRequired: Boolean = true,
     val requireBlinkForLiveness: Boolean = false,
     val adaptiveLightingEnabled: Boolean = true,
-    val minFaceWidthRatio: Float = 0.20f,
-    val minBrightnessLuma: Float = 18f,
+    val queueFrontFaceModeEnabled: Boolean = true,
+    val minFaceWidthRatio: Float = 0.16f,
+    val minBrightnessLuma: Float = 14f,
     val terminalPunchMode: TerminalPunchMode = TerminalPunchMode.AUTO,
     val minInToOutGapMinutes: Int = 30,
     val firstInLastOutEnabled: Boolean = true,
@@ -53,6 +54,8 @@ data class TerminalConfig(
     val allowFingerprintFallback: Boolean = true,
     val adminSessionTimeoutMinutes: Int = 15,
     val biometricRetentionDays: Int = 365,
+    val logRetentionDays: Int = 90,
+    val maxSavedLogs: Int = 300,
     val keepScreenAwake: Boolean = true,
     val standbyDashboardEnabled: Boolean = true,
     val cameraIdleTimeoutSeconds: Int = 10,
@@ -64,7 +67,7 @@ data class TerminalConfig(
     val installedModelSha256: String = "",
     val hardwareAccelerationMode: HardwareAccelerationMode = HardwareAccelerationMode.AUTO_GPU_FALLBACK,
     val antiSpoofingEnabled: Boolean = true,
-    val antiSpoofingSensitivity: Float = 0.55f,
+    val antiSpoofingSensitivity: Float = 0.48f,
     val adaptiveTemplateUpdateEnabled: Boolean = false,
     val occlusionDetectionEnabled: Boolean = true,
     val borderlineDoubleFrameEnabled: Boolean = true,
@@ -103,6 +106,8 @@ class TerminalPreferencesStore(
         val ALLOW_FINGERPRINT = booleanPreferencesKey("allow_fingerprint")
         val ADMIN_TIMEOUT_MIN = intPreferencesKey("admin_timeout_min")
         val RETENTION_DAYS = intPreferencesKey("retention_days")
+        val LOG_RETENTION_DAYS = intPreferencesKey("log_retention_days")
+        val MAX_SAVED_LOGS = intPreferencesKey("max_saved_logs")
         val KEEP_SCREEN_AWAKE = booleanPreferencesKey("keep_screen_awake")
         val STANDBY_DASHBOARD_ENABLED = booleanPreferencesKey("standby_dashboard_enabled")
         val CAMERA_IDLE_TIMEOUT_SEC = intPreferencesKey("camera_idle_timeout_sec")
@@ -124,6 +129,7 @@ class TerminalPreferencesStore(
         val AUTO_LIGHT_THRESHOLD_LUMA = floatPreferencesKey("auto_light_threshold_luma")
         val WALLPAPER_THEME = stringPreferencesKey("wallpaper_theme")
         val WALLPAPER_URI = stringPreferencesKey("wallpaper_uri")
+        val QUEUE_FRONT_FACE_MODE = booleanPreferencesKey("queue_front_face_mode_enabled")
     }
 
     val configFlow: Flow<TerminalConfig> = context.applicationContext.terminalDataStore.data.map { p ->
@@ -149,8 +155,9 @@ class TerminalPreferencesStore(
             livenessRequired = p[Keys.LIVENESS_REQUIRED] ?: true,
             requireBlinkForLiveness = p[Keys.REQUIRE_BLINK] ?: false,
             adaptiveLightingEnabled = p[Keys.ADAPTIVE_LIGHTING] ?: true,
-            minFaceWidthRatio = p[Keys.MIN_FACE_RATIO] ?: 0.20f,
-            minBrightnessLuma = (p[Keys.MIN_LUMA] ?: 18f).coerceIn(10f, 100f),
+            queueFrontFaceModeEnabled = p[Keys.QUEUE_FRONT_FACE_MODE] ?: true,
+            minFaceWidthRatio = p[Keys.MIN_FACE_RATIO] ?: 0.16f,
+            minBrightnessLuma = (p[Keys.MIN_LUMA] ?: 14f).coerceIn(10f, 100f),
             terminalPunchMode = runCatching {
                 TerminalPunchMode.valueOf(p[Keys.PUNCH_MODE] ?: TerminalPunchMode.AUTO.name)
             }.getOrDefault(TerminalPunchMode.AUTO),
@@ -162,6 +169,8 @@ class TerminalPreferencesStore(
             allowFingerprintFallback = p[Keys.ALLOW_FINGERPRINT] ?: true,
             adminSessionTimeoutMinutes = p[Keys.ADMIN_TIMEOUT_MIN] ?: 15,
             biometricRetentionDays = p[Keys.RETENTION_DAYS] ?: 365,
+            logRetentionDays = (p[Keys.LOG_RETENTION_DAYS] ?: 90).coerceIn(7, 365),
+            maxSavedLogs = (p[Keys.MAX_SAVED_LOGS] ?: 300).coerceIn(50, 5000),
             keepScreenAwake = p[Keys.KEEP_SCREEN_AWAKE] ?: true,
             standbyDashboardEnabled = p[Keys.STANDBY_DASHBOARD_ENABLED] ?: true,
             cameraIdleTimeoutSeconds = (p[Keys.CAMERA_IDLE_TIMEOUT_SEC] ?: 10).coerceIn(5, 60),
@@ -177,7 +186,7 @@ class TerminalPreferencesStore(
                 )
             }.getOrDefault(HardwareAccelerationMode.AUTO_GPU_FALLBACK),
             antiSpoofingEnabled = p[Keys.ANTI_SPOOFING_ENABLED] ?: true,
-            antiSpoofingSensitivity = (p[Keys.ANTI_SPOOFING_SENSITIVITY] ?: 0.55f).coerceIn(0.25f, 0.90f),
+            antiSpoofingSensitivity = (p[Keys.ANTI_SPOOFING_SENSITIVITY] ?: 0.48f).coerceIn(0.25f, 0.90f),
             adaptiveTemplateUpdateEnabled = p[Keys.ADAPTIVE_TEMPLATE_UPDATE] ?: false,
             occlusionDetectionEnabled = p[Keys.OCCLUSION_DETECTION_ENABLED] ?: true,
             borderlineDoubleFrameEnabled = p[Keys.BORDERLINE_DOUBLE_FRAME] ?: true,
@@ -230,6 +239,8 @@ class TerminalPreferencesStore(
         p[Keys.ALLOW_FINGERPRINT] = updated.allowFingerprintFallback
         p[Keys.ADMIN_TIMEOUT_MIN] = updated.adminSessionTimeoutMinutes.coerceIn(1, 120)
         p[Keys.RETENTION_DAYS] = updated.biometricRetentionDays.coerceIn(30, 3650)
+        p[Keys.LOG_RETENTION_DAYS] = updated.logRetentionDays.coerceIn(7, 365)
+        p[Keys.MAX_SAVED_LOGS] = updated.maxSavedLogs.coerceIn(50, 5000)
         p[Keys.KEEP_SCREEN_AWAKE] = updated.keepScreenAwake
         p[Keys.STANDBY_DASHBOARD_ENABLED] = updated.standbyDashboardEnabled
         p[Keys.CAMERA_IDLE_TIMEOUT_SEC] = updated.cameraIdleTimeoutSeconds.coerceIn(5, 60)
@@ -250,6 +261,7 @@ class TerminalPreferencesStore(
             .coerceIn(AutoLightController.MIN_THRESHOLD_LUMA, AutoLightController.MAX_THRESHOLD_LUMA)
         p[Keys.WALLPAPER_THEME] = updated.wallpaperTheme
         p[Keys.WALLPAPER_URI] = updated.wallpaperUri.orEmpty()
+        p[Keys.QUEUE_FRONT_FACE_MODE] = updated.queueFrontFaceModeEnabled
     }
 
     suspend fun setLanguage(language: AppLanguage) {

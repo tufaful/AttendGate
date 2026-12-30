@@ -92,10 +92,34 @@ object ReportGenerator {
                     employeeCode = p.employeeCodeSnapshot,
                     employeeName = displayName(p.employeeNameSnapshot, p.employeeNameBnSnapshot),
                     department = p.departmentSnapshot,
-                    metricA = "${p.eventType} @ $time (${p.verificationMethod})",
+                    metricA = if (language == AppLanguage.BENGALI) {
+                        val pt = when (p.eventType) {
+                            PunchEventType.IN.name -> "প্রবেশ"
+                            PunchEventType.OUT.name -> "প্রস্থান"
+                            PunchEventType.BREAK_OUT.name -> "বিরতি শুরু"
+                            PunchEventType.BREAK_IN.name -> "বিরতি শেষ"
+                            else -> p.eventType
+                        }
+                        val vm = when (p.verificationMethod) {
+                            VerificationMethod.FACE.name -> "ফেস"
+                            VerificationMethod.FINGERPRINT.name -> "ফিঙ্গারপ্রিন্ট"
+                            VerificationMethod.PIN.name -> "পিন"
+                            VerificationMethod.QR.name -> "QR"
+                            VerificationMethod.ADMIN_APPROVAL.name -> "অ্যাডমিন"
+                            else -> p.verificationMethod
+                        }
+                        "$pt @ $time ($vm)"
+                    } else {
+                        "${p.eventType} @ $time (${p.verificationMethod})"
+                    },
                     metricB = buildString {
                         if (isSuperseded) {
                             append(if (language == AppLanguage.BENGALI) "পূর্বের রেকর্ড (প্রতিস্থাপিত)" else "Superseded by newer punch")
+                        } else if (language == AppLanguage.BENGALI) {
+                            if (p.isLate) append("বিলম্ব ${p.lateMinutes} মি. ")
+                            if (p.isEarlyLeave) append("আগে প্রস্থান ${p.earlyLeaveMinutes} মি. ")
+                            if (p.overtimeMinutes > 0) append("ওটি ${p.overtimeMinutes} মি.")
+                            if (isEmpty()) append("—")
                         } else {
                             if (p.isLate) append("Late ${p.lateMinutes}m ")
                             if (p.isEarlyLeave) append("Early ${p.earlyLeaveMinutes}m ")
@@ -105,7 +129,8 @@ object ReportGenerator {
                     }.trim(),
                     status = when {
                         isSuperseded -> if (language == AppLanguage.BENGALI) "প্রতিস্থাপিত" else "SUPERSEDED"
-                        p.verificationStatus == VerificationStatus.ADMIN_APPROVED.name -> "ADMIN_APPROVED"
+                        p.verificationStatus == VerificationStatus.ADMIN_APPROVED.name ->
+                            if (language == AppLanguage.BENGALI) "অ্যাডমিন অনুমোদিত" else "ADMIN_APPROVED"
                         else -> if (language == AppLanguage.BENGALI) "সংরক্ষিত" else "LOCAL"
                     }
                 )
@@ -139,9 +164,9 @@ object ReportGenerator {
                     employeeCode = s.employeeCode,
                     employeeName = displayName(s.employeeName, s.employeeNameBn),
                     department = s.department,
-                    metricA = "IN @ $time",
-                    metricB = "+${s.lateMinutes} min",
-                    status = s.shiftName.ifBlank { "Default" }
+                    metricA = if (language == AppLanguage.BENGALI) "প্রবেশ @ $time" else "IN @ $time",
+                    metricB = if (language == AppLanguage.BENGALI) "+${s.lateMinutes} মি." else "+${s.lateMinutes} min",
+                    status = s.shiftName.ifBlank { if (language == AppLanguage.BENGALI) "ডিফল্ট" else "Default" }
                 )
             }
             ReportType.OVERTIME -> effectiveIndex.summaries.filter { it.overtimeMinutes > 0 && it.lastOut != null }.map { s ->
@@ -152,9 +177,9 @@ object ReportGenerator {
                     employeeCode = s.employeeCode,
                     employeeName = displayName(s.employeeName, s.employeeNameBn),
                     department = s.department,
-                    metricA = "OUT @ $time",
-                    metricB = "+${s.overtimeMinutes} min OT",
-                    status = s.shiftName.ifBlank { "Default" }
+                    metricA = if (language == AppLanguage.BENGALI) "প্রস্থান @ $time" else "OUT @ $time",
+                    metricB = if (language == AppLanguage.BENGALI) "+${s.overtimeMinutes} মি. ওটি" else "+${s.overtimeMinutes} min OT",
+                    status = s.shiftName.ifBlank { if (language == AppLanguage.BENGALI) "ডিফল্ট" else "Default" }
                 )
             }
             ReportType.ABSENCE -> {
@@ -166,8 +191,8 @@ object ReportGenerator {
                         employeeName = displayName(e.fullName, e.fullNameBn),
                         department = e.departmentName,
                         metricA = e.designationTitle,
-                        metricB = "No IN punch",
-                        status = "ABSENT"
+                        metricB = if (language == AppLanguage.BENGALI) "কোনো প্রবেশ পাঞ্চ নেই" else "No IN punch",
+                        status = if (language == AppLanguage.BENGALI) "অনুপস্থিত" else "ABSENT"
                     )
                 }
             }
@@ -182,9 +207,17 @@ object ReportGenerator {
                             employeeCode = summary.employeeCode,
                             employeeName = displayName(summary.employeeName, summary.employeeNameBn),
                             department = summary.department,
-                            metricA = "IN:$inLabel / OUT:$outLabel (${summary.rawPunchCount} raw)",
-                            metricB = if (summary.status == DailyAttendanceStatus.MISSING_OUT) "Missing OUT" else "Missing IN",
-                            status = "INCOMPLETE"
+                            metricA = if (language == AppLanguage.BENGALI) {
+                                "প্রবেশ:$inLabel / প্রস্থান:$outLabel (${summary.rawPunchCount}টি লগ)"
+                            } else {
+                                "IN:$inLabel / OUT:$outLabel (${summary.rawPunchCount} raw)"
+                            },
+                            metricB = if (language == AppLanguage.BENGALI) {
+                                if (summary.status == DailyAttendanceStatus.MISSING_OUT) "প্রস্থান (OUT) নেই" else "প্রবেশ (IN) নেই"
+                            } else {
+                                if (summary.status == DailyAttendanceStatus.MISSING_OUT) "Missing OUT" else "Missing IN"
+                            },
+                            status = if (language == AppLanguage.BENGALI) "অসম্পূর্ণ" else "INCOMPLETE"
                         )
                     }
                 }
@@ -197,8 +230,8 @@ object ReportGenerator {
                             employeeName = displayName(flagged.employeeNameSnapshot, flagged.employeeNameBnSnapshot),
                             department = flagged.departmentSnapshot,
                             metricA = flagged.eventType,
-                            metricB = "Drift ${flagged.clockDriftSeconds}s",
-                            status = "CLOCK_DRIFT"
+                            metricB = if (language == AppLanguage.BENGALI) "ঘড়ি পার্থক্য ${flagged.clockDriftSeconds} সে." else "Drift ${flagged.clockDriftSeconds}s",
+                            status = if (language == AppLanguage.BENGALI) "ঘড়ি পার্থক্য" else "CLOCK_DRIFT"
                         )
                     }
                 rows

@@ -290,8 +290,11 @@ class TfliteAntiSpoofEngine(context: Context) : AntiSpoofEngine {
         }
 
         return if (modelLiveScore != null) {
-            // Hybrid blend: 75% neural PAD model + 25% physical screen/glare screening
-            val combinedScore = (modelLiveScore * 0.75f + signalResult.liveScore * 0.25f).coerceIn(0f, 1f)
+            // Hybrid blend: 85% neural PAD model + 15% physical screen/glare screening
+            // prevents normal ceiling/sunlight highlights from falsely flagging real faces.
+            val blendedScore = (modelLiveScore * 0.85f + signalResult.liveScore * 0.15f).coerceIn(0f, 1f)
+            val strongLiveNeural = modelLiveScore >= 0.72f && signalResult.reason != "SCREEN_MOIRE_DETECTED"
+            val combinedScore = if (strongLiveNeural) maxOf(blendedScore, threshold) else blendedScore
             val source = "HYBRID_TFLITE_AND_SIGNAL"
             if (combinedScore >= threshold) {
                 AntiSpoofResult.Pass(liveScore = combinedScore, source = source)

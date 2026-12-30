@@ -134,6 +134,7 @@ class AdminViewModel(
         viewModelScope.launch { voiceFeedbackController.status.collect { vs -> _uiState.update { it.copy(voiceStatus = vs) } } }
         refreshDeviceHealth()
         refreshReportPreview()
+        viewModelScope.launch { runCatching { repository.enforceLogRetention() } }
     }
 
     fun recordAdminInteraction() {
@@ -446,8 +447,13 @@ class AdminViewModel(
         )
         viewModelScope.launch {
             repository.saveShift(actor, shift)
-                .onSuccess { toast("Shift '${shift.name}' saved."); onDone() }
-                .onFailure { toast(it.message ?: "Failed to save shift.") }
+                .onSuccess {
+                    toast(if (isBn) "'${shift.name}' শিফট সংরক্ষিত হয়েছে।" else "Shift '${shift.name}' saved.")
+                    onDone()
+                }
+                .onFailure {
+                    toast(it.message ?: if (isBn) "শিফট সংরক্ষণ করা যায়নি।" else "Failed to save shift.")
+                }
         }
     }
 
@@ -455,8 +461,12 @@ class AdminViewModel(
         val actor = _uiState.value.currentAdmin ?: return
         viewModelScope.launch {
             repository.deleteShift(actor, shift)
-                .onSuccess { toast("Deleted shift '${shift.name}'.") }
-                .onFailure { toast(it.message ?: "Failed to delete shift.") }
+                .onSuccess {
+                    toast(if (isBn) "'${shift.name}' শিফট মুছে ফেলা হয়েছে।" else "Deleted shift '${shift.name}'.")
+                }
+                .onFailure {
+                    toast(it.message ?: if (isBn) "শিফট মুছে ফেলা যায়নি।" else "Failed to delete shift.")
+                }
         }
     }
 
@@ -467,8 +477,13 @@ class AdminViewModel(
             val parsedDate = runCatching { LocalDate.parse(dateLocal) }.getOrElse { LocalDate.now(zone) }
             val utcMs = parsedDate.atTime(hour.coerceIn(0, 23), minute.coerceIn(0, 59)).atZone(zone).toInstant().toEpochMilli()
             repository.requestCorrection(actor, employee, parsedDate.toString(), eventType, utcMs, reason)
-                .onSuccess { toast("Correction request submitted."); onDone() }
-                .onFailure { toast(it.message ?: "Request failed.") }
+                .onSuccess {
+                    toast(if (isBn) "সংশোধনের অনুরোধ জমা হয়েছে।" else "Correction request submitted.")
+                    onDone()
+                }
+                .onFailure {
+                    toast(it.message ?: if (isBn) "অনুরোধ জমা দেওয়া যায়নি।" else "Request failed.")
+                }
         }
     }
 
@@ -476,8 +491,18 @@ class AdminViewModel(
         val actor = _uiState.value.currentAdmin ?: return
         viewModelScope.launch {
             repository.reviewCorrection(actor, correction, approve, note)
-                .onSuccess { toast(if (approve) "Correction approved & linked adjustment appended." else "Correction rejected.") }
-                .onFailure { toast(it.message ?: "Review failed.") }
+                .onSuccess {
+                    toast(
+                        if (approve) {
+                            if (isBn) "সংশোধন অনুমোদিত হয়েছে ও সমন্বিত পাঞ্চ যুক্ত হয়েছে।" else "Correction approved & linked adjustment appended."
+                        } else {
+                            if (isBn) "সংশোধনের অনুরোধ বাতিল করা হয়েছে।" else "Correction rejected."
+                        }
+                    )
+                }
+                .onFailure {
+                    toast(it.message ?: if (isBn) "পর্যালোচনা ব্যর্থ হয়েছে।" else "Review failed.")
+                }
         }
     }
 
@@ -659,7 +684,7 @@ class AdminViewModel(
     ) {
         val actor = _uiState.value.currentAdmin ?: return
         if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
-            toast("Permission denied: CONFIGURE_TERMINAL required.")
+            toast(if (isBn) "অনুমতি নেই: CONFIGURE_TERMINAL প্রয়োজন।" else "Permission denied: CONFIGURE_TERMINAL required.")
             return
         }
         val clampedGap = minInToOutGapMinutes.coerceIn(0, 720)
@@ -672,7 +697,7 @@ class AdminViewModel(
                 "PUNCH_POLICY_UPDATED", "TERMINAL", _uiState.value.config.terminalId,
                 "Mode=${mode.name}, MinOutGap=${clampedGap}m, FirstInLastOut=$firstInLastOutEnabled"
             )
-            toast("Punch policy saved.")
+            toast(if (isBn) "পাঞ্চ নীতি সংরক্ষিত হয়েছে।" else "Punch policy saved.")
         }
     }
 
@@ -685,10 +710,17 @@ class AdminViewModel(
         }
         val prevLang = _uiState.value.config.language
         val prevHwMode = _uiState.value.config.hardwareAccelerationMode
+        val prevLogDays = _uiState.value.config.logRetentionDays
+        val prevMaxLogs = _uiState.value.config.maxSavedLogs
         viewModelScope.launch {
             prefsStore.updateConfig(transform)
             val updated = prefsStore.getConfig()
             if (updated.language != prevLang) voiceFeedbackController.refreshLanguageStatus()
+            if (updated.logRetentionDays != prevLogDays || updated.maxSavedLogs != prevMaxLogs) {
+                withContext(Dispatchers.IO) {
+                    repository.enforceLogRetention(updated)
+                }
+            }
             if (updated.hardwareAccelerationMode != prevHwMode) {
                 withContext(Dispatchers.IO) {
                     embeddingEngine.setHardwareAccelerationMode(updated.hardwareAccelerationMode)
@@ -721,7 +753,29 @@ class AdminViewModel(
         val actor = _uiState.value.currentAdmin ?: return
         viewModelScope.launch {
             val count = repository.purgeExpiredEnrollments(actor)
-            toast("Purged $count expired biometric template(s).")
+            toast(
+                if (isBn) "$count টি মেয়াদোত্তীর্ণ বায়োমেট্রিক টেমপ্লেট মুছে ফেলা হয়েছে।"
+                else "Purged $count expired biometric template(s)."
+            )
+        }
+    }
+
+    fun cleanupLogsNow() {
+        val actor = _uiState.value.currentAdmin ?: return
+        recordAdminInteraction()
+        if (!hasPermission(AdminPermission.CONFIGURE_TERMINAL)) {
+            toast(if (isBn) "অনুমতি নেই: CONFIGURE_TERMINAL প্রয়োজন।" else "Permission denied: CONFIGURE_TERMINAL required.")
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { repository.cleanupLogsNow(actor) }
+            toast(
+                if (isBn) {
+                    "পরিষ্কার সম্পন্ন: ${res.punchesRemoved}টি পাঞ্চ, ${res.auditLogsRemoved}টি অডিট ও ${res.syncLogsRemoved}টি সিঙ্ক লগ মুছে ফেলা হয়েছে।"
+                } else {
+                    "Cleaned ${res.punchesRemoved} punch, ${res.auditLogsRemoved} audit, and ${res.syncLogsRemoved} sync log(s)."
+                }
+            )
         }
     }
 
@@ -729,8 +783,13 @@ class AdminViewModel(
         val actor = _uiState.value.currentAdmin ?: return
         viewModelScope.launch {
             repository.createAdditionalAdmin(actor, fullName, username, pin, role, linkedCode)
-                .onSuccess { toast("Created ${role.name} '${it.username}'."); onDone() }
-                .onFailure { toast(it.message ?: "Could not create admin.") }
+                .onSuccess {
+                    toast(if (isBn) "${role.name} '${it.username}' তৈরি হয়েছে।" else "Created ${role.name} '${it.username}'.")
+                    onDone()
+                }
+                .onFailure {
+                    toast(it.message ?: if (isBn) "অ্যাডমিন তৈরি করা যায়নি।" else "Could not create admin.")
+                }
         }
     }
 

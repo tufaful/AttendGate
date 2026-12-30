@@ -128,19 +128,21 @@ fun TerminalScreen(
     val faceAnalyzer = remember(
         cameraShouldRender,
         state.config.useFrontCamera,
-        state.config.adaptiveLightingEnabled
+        state.config.adaptiveLightingEnabled,
+        state.config.queueFrontFaceModeEnabled
     ) {
         if (!cameraShouldRender) {
             null
         } else {
             FaceCameraAnalyzer(
-                minIntervalMs = 75L,
+                minIntervalMs = 50L,
                 isFrontCamera = state.config.useFrontCamera,
                 adaptiveLightingEnabled = state.config.adaptiveLightingEnabled,
                 prefilterThresholds = viewModel::currentQualityThresholds,
                 shouldExtractCrop = viewModel::shouldExtractCropForFrame,
                 deferLightingNormalization = true,
                 extractAntiSpoofContextCrop = true,
+                queueFrontFaceMode = state.config.queueFrontFaceModeEnabled,
                 onObservation = viewModel::onFaceObservation,
                 onAnalyzerError = viewModel::onCameraError
             )

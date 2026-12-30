@@ -13,7 +13,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -38,8 +40,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.core.biometric.HardwareAccelerationMode
-import com.example.core.biometric.ModelNormalizationMode
 import com.example.core.camera.AutoLightController
 import com.example.core.camera.FlashLightMode
 import com.example.core.database.TerminalPunchMode
@@ -54,7 +54,10 @@ internal fun PunchModePolicyCard(
     state: AdminUiState,
     viewModel: AdminViewModel,
     canConfig: Boolean,
-    isBn: Boolean
+    isBn: Boolean,
+    collapsible: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
 ) {
     val statusColors = LocalTerminalStatusColors.current
     val language = LocalAppLanguage.current
@@ -67,6 +70,11 @@ internal fun PunchModePolicyCard(
         Triple(TerminalPunchMode.IN_ONLY, if (isBn) "শুধু IN" else "IN Only", "punch_mode_in_only"),
         Triple(TerminalPunchMode.OUT_ONLY, if (isBn) "শুধু OUT" else "OUT Only", "punch_mode_out_only")
     )
+    val modeLabel = when (cfg.terminalPunchMode) {
+        TerminalPunchMode.AUTO -> if (isBn) "অটো" else "Auto"
+        TerminalPunchMode.IN_ONLY -> if (isBn) "শুধু IN" else "IN Only"
+        TerminalPunchMode.OUT_ONLY -> if (isBn) "শুধু OUT" else "OUT Only"
+    }
     val modeHelp = when (cfg.terminalPunchMode) {
         TerminalPunchMode.AUTO -> if (isBn) {
             "একই মেশিনে স্বয়ংক্রিয়ভাবে প্রবেশ (IN) ও প্রস্থান (OUT) নির্ধারণ হয়। মিনিমাম গ্যাপের আগে দ্বিতীয় পাঞ্চ ব্লক থাকবে।"
@@ -87,7 +95,12 @@ internal fun PunchModePolicyCard(
 
     ExecutiveSectionCard(
         title = if (isBn) "পাঞ্চ মোড ও ডাবল-পাঞ্চ সুরক্ষা" else "Punch Mode & Anti-Double-Punch",
-        icon = Icons.Filled.SwapHoriz
+        subtitle = if (isBn) "প্রবেশ/প্রস্থান মোড ও ন্যূনতম পাঞ্চ বিরতি" else "Terminal direction, First-IN/Last-OUT & minimum gap",
+        icon = Icons.Filled.SwapHoriz,
+        summaryBadge = modeLabel,
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             modes.forEachIndexed { idx, (mode, label, tag) ->
@@ -112,19 +125,37 @@ internal fun PunchModePolicyCard(
 
         HorizontalDivider(color = statusColors.borderSubtle)
 
-        Row(modifier = Modifier.testTag("first_in_last_out_toggle")) {
-            ToggleLine(
-                label = if (isBn) "First-IN / Last-OUT নীতি" else "First-IN / Last-OUT Policy",
-                checked = cfg.firstInLastOutEnabled
-            ) { enabled ->
-                if (canConfig) viewModel.updatePunchPolicy(firstInLastOutEnabled = enabled)
-            }
+        ToggleLine(
+            label = if (isBn) "First-IN / Last-OUT নীতি" else "First-IN / Last-OUT Policy",
+            checked = cfg.firstInLastOutEnabled,
+            modifier = Modifier.testTag("first_in_last_out_toggle")
+        ) { enabled ->
+            if (canConfig) viewModel.updatePunchPolicy(firstInLastOutEnabled = enabled)
         }
         Text(
             text = if (isBn) {
                 "চালু থাকলে প্রতিদিনের প্রথম IN স্থায়ী থাকবে, আর ভুল করে আগে OUT হয়ে গেলে শর্ট কুলডাউনের পর আবার পাঞ্চ করেই সর্বশেষ OUT আপডেট করা যাবে।"
             } else {
                 "When enabled, the first IN of each shift stays permanent and re-punching after an OUT updates the effective Last-OUT while preserving raw audit logs."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        HorizontalDivider(color = statusColors.borderSubtle)
+
+        ToggleLine(
+            label = if (isBn) "স্মার্ট কিউ মোড (সবার সামনের জনকে স্ক্যান)" else "Smart Queue Mode (Scan Front Person Only)",
+            checked = cfg.queueFrontFaceModeEnabled,
+            modifier = Modifier.testTag("queue_front_face_mode_toggle")
+        ) { enabled ->
+            if (canConfig) viewModel.updateConfig { it.copy(queueFrontFaceModeEnabled = enabled) }
+        }
+        Text(
+            text = if (isBn) {
+                "চালু থাকলে লাইনে একাধিক মানুষ দাঁড়ালেও সবচেয়ে কাছের ও মাঝখানের জনকে স্ক্যান করবে এবং পেছনের সবাইকে উপেক্ষা করবে (বন্ধ থাকলে কঠোর একক-মুখ মোড চলবে)।"
+            } else {
+                "When enabled, automatically scans the closest centered person and ignores people waiting behind in a queue. Turn off to enforce strict single-face mode."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -233,72 +264,30 @@ internal fun PunchModePolicyCard(
 }
 
 @Composable
-internal fun BiometricPolicyCard(
+internal fun CheckinGuardCard(
     state: AdminUiState,
     viewModel: AdminViewModel,
     canConfig: Boolean,
-    isBn: Boolean
+    isBn: Boolean,
+    collapsible: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
 ) {
-    val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
-    val statusColors = LocalTerminalStatusColors.current
     val cfg = state.config
-    var matchThreshold by remember(cfg.matchThreshold) { mutableFloatStateOf(cfg.matchThreshold) }
-    var cooldownSec by remember(cfg.duplicateCooldownSeconds) { mutableFloatStateOf(cfg.duplicateCooldownSeconds.toFloat()) }
-    var autoLightLuma by remember(cfg.autoLightThresholdLuma) { mutableFloatStateOf(cfg.autoLightThresholdLuma) }
-    var holdSeconds by remember(cfg.successDisplaySeconds) { mutableFloatStateOf(cfg.successDisplaySeconds.toFloat()) }
-    var showPurgeConfirm by remember { mutableStateOf(false) }
+    var cooldownSec by remember(cfg.duplicateCooldownSeconds) {
+        mutableFloatStateOf(cfg.duplicateCooldownSeconds.toFloat())
+    }
 
     ExecutiveSectionCard(
-        title = strings.biometricPolicy,
-        icon = Icons.Filled.Face
+        title = if (isBn) "ডুপ্লিকেট বিরতি ও বিকল্প পাঞ্চ" else "Duplicate Cooldown & Fallback Punch",
+        subtitle = if (isBn) "একই ব্যক্তির দ্রুত ডুপ্লিকেট পাঞ্চ রোধ ও USB ফিঙ্গারপ্রিন্ট" else "Cooldown window & optional USB fingerprint support",
+        icon = Icons.Filled.Timer,
+        summaryBadge = if (isBn) "${formatLocalizedNumber(cfg.duplicateCooldownSeconds, language)} সে." else "${cfg.duplicateCooldownSeconds}s",
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
-        Text(
-            text = if (isBn) {
-                "ম্যাচ থ্রেশহোল্ড (Cosine): ${formatLocalizedDecimal(matchThreshold, 2, language)} (প্রস্তাবিত ০.৫৫–০.৬২)"
-            } else {
-                "Cosine Match Threshold: ${formatLocalizedDecimal(matchThreshold, 2, language)} (recommended 0.55–0.62)"
-            },
-            style = MaterialTheme.typography.bodySmall
-        )
-        Slider(
-            value = matchThreshold,
-            onValueChange = { matchThreshold = it },
-            onValueChangeFinished = { if (canConfig) viewModel.updateConfig { it.copy(matchThreshold = matchThreshold) } },
-            valueRange = 0.42f..0.90f,
-            enabled = canConfig
-        )
-        Text(
-            text = if (isBn) "মডেল ইনপুট নরমালাইজেশন (.tflite)" else "Model Input Normalization (.tflite)",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                ModelNormalizationMode.MINUS_ONE_TO_ONE to (if (isBn) "[-1, 1] স্ট্যান্ডার্ড" else "[-1, 1] Standard"),
-                ModelNormalizationMode.ZERO_TO_ONE to (if (isBn) "[0, 1] ইউনিট" else "[0, 1] Unit"),
-                ModelNormalizationMode.FACE_NET_WHITENING to (if (isBn) "FaceNet হোয়াইটেনিং" else "FaceNet Whiten")
-            ).forEach { (mode, label) ->
-                FilterChip(
-                    selected = cfg.modelNormalizationMode == mode,
-                    onClick = {
-                        if (canConfig) {
-                            viewModel.updateConfig { it.copy(modelNormalizationMode = mode) }
-                        }
-                    },
-                    enabled = canConfig,
-                    label = { Text(label) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("norm_mode_${mode.name.lowercase()}")
-                )
-            }
-        }
         Text(
             text = if (isBn) {
                 "ডুপ্লিকেট কুলডাউন: ${formatLocalizedNumber(cooldownSec.toInt(), language)} সেকেন্ড"
@@ -310,23 +299,68 @@ internal fun BiometricPolicyCard(
         Slider(
             value = cooldownSec,
             onValueChange = { cooldownSec = it },
-            onValueChangeFinished = { if (canConfig) viewModel.updateConfig { it.copy(duplicateCooldownSeconds = cooldownSec.toInt()) } },
+            onValueChangeFinished = {
+                if (canConfig) {
+                    viewModel.updateConfig { it.copy(duplicateCooldownSeconds = cooldownSec.toInt()) }
+                }
+            },
             valueRange = 15f..300f,
             enabled = canConfig
         )
         ToggleLine(
-            if (isBn) "যেকোনো আলোতে স্বয়ংক্রিয় সমন্বয় (Adaptive Lighting)" else "Adaptive Multi-Lighting Mode",
-            cfg.adaptiveLightingEnabled
+            label = if (isBn) "USB ফিঙ্গারপ্রিন্ট পাঞ্চ চালু রাখুন" else "Allow USB Fingerprint Punch",
+            checked = cfg.allowFingerprintFallback
+        ) { v ->
+            if (canConfig) viewModel.updateConfig { it.copy(allowFingerprintFallback = v) }
+        }
+    }
+}
+
+@Composable
+internal fun CameraLightingCard(
+    state: AdminUiState,
+    viewModel: AdminViewModel,
+    canConfig: Boolean,
+    isBn: Boolean,
+    collapsible: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
+) {
+    val language = LocalAppLanguage.current
+    val cfg = state.config
+    var autoLightLuma by remember(cfg.autoLightThresholdLuma) {
+        mutableFloatStateOf(cfg.autoLightThresholdLuma)
+    }
+
+    val lightModes = listOf(
+        Triple(FlashLightMode.AUTO, if (isBn) "অটো" else "Auto", "default_light_mode_auto"),
+        Triple(FlashLightMode.ON, if (isBn) "চালু" else "On", "default_light_mode_on"),
+        Triple(FlashLightMode.OFF, if (isBn) "বন্ধ" else "Off", "default_light_mode_off")
+    )
+    val lightSummary = when (cfg.defaultLightMode) {
+        FlashLightMode.AUTO -> if (isBn) "অটো ফ্ল্যাশ" else "Auto"
+        FlashLightMode.ON -> if (isBn) "চালু" else "On"
+        FlashLightMode.OFF -> if (isBn) "বন্ধ" else "Off"
+    }
+
+    ExecutiveSectionCard(
+        title = if (isBn) "ক্যামেরা আলো ও ফ্ল্যাশ" else "Camera Lighting & Fill-Light",
+        subtitle = if (isBn) "কম আলোতে অটো-লাইট ও স্বয়ংক্রিয় উজ্জ্বলতা" else "Adaptive multi-lighting & automatic fill-light",
+        icon = Icons.Filled.FlashlightOn,
+        summaryBadge = lightSummary,
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
+    ) {
+        ToggleLine(
+            label = if (isBn) "যেকোনো আলোতে স্বয়ংক্রিয় সমন্বয় (Adaptive Lighting)" else "Adaptive Multi-Lighting Mode",
+            checked = cfg.adaptiveLightingEnabled
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(adaptiveLightingEnabled = v) } }
+
         Text(
             text = if (isBn) "ডিফল্ট ফ্ল্যাশ / ফিল-লাইট মোড" else "Default Flash / Fill-Light Mode",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold
-        )
-        val lightModes = listOf(
-            Triple(FlashLightMode.AUTO, if (isBn) "অটো" else "Auto", "default_light_mode_auto"),
-            Triple(FlashLightMode.ON, if (isBn) "চালু" else "On", "default_light_mode_on"),
-            Triple(FlashLightMode.OFF, if (isBn) "বন্ধ" else "Off", "default_light_mode_off")
         )
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             lightModes.forEachIndexed { idx, (mode, label, tag) ->
@@ -375,64 +409,75 @@ internal fun BiometricPolicyCard(
             enabled = canConfig,
             modifier = Modifier.testTag("auto_light_threshold_slider")
         )
+    }
+}
+
+@Composable
+internal fun FaceVerificationPolicyCard(
+    state: AdminUiState,
+    viewModel: AdminViewModel,
+    canConfig: Boolean,
+    isBn: Boolean,
+    collapsible: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val statusColors = LocalTerminalStatusColors.current
+    val cfg = state.config
+    var matchThreshold by remember(cfg.matchThreshold) { mutableFloatStateOf(cfg.matchThreshold) }
+
+    ExecutiveSectionCard(
+        title = strings.biometricPolicy,
+        subtitle = if (isBn) "মুখ মেলানোর নির্ভুলতা, লাইভনেস ও সুরক্ষা যাচাই" else "Match threshold, liveness & occlusion checks",
+        icon = Icons.Filled.Face,
+        accent = if (cfg.livenessRequired) statusColors.verified else statusColors.warning,
+        summaryBadge = if (cfg.livenessRequired) (if (isBn) "লাইভনেস চালু" else "Liveness On") else (if (isBn) "সাধারণ" else "Standard"),
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
+    ) {
+        Text(
+            text = if (isBn) {
+                "ম্যাচ থ্রেশহোল্ড (Cosine): ${formatLocalizedDecimal(matchThreshold, 2, language)} (প্রস্তাবিত ০.৫৫–০.৬২)"
+            } else {
+                "Cosine Match Threshold: ${formatLocalizedDecimal(matchThreshold, 2, language)} (recommended 0.55–0.62)"
+            },
+            style = MaterialTheme.typography.bodySmall
+        )
+        Slider(
+            value = matchThreshold,
+            onValueChange = { matchThreshold = it },
+            onValueChangeFinished = { if (canConfig) viewModel.updateConfig { it.copy(matchThreshold = matchThreshold) } },
+            valueRange = 0.42f..0.90f,
+            enabled = canConfig
+        )
+
         ToggleLine(
-            if (isBn) "লাইভনেস যাচাই চালু রাখুন" else "Require Liveness Verification",
-            cfg.livenessRequired
+            label = if (isBn) "লাইভনেস যাচাই চালু রাখুন" else "Require Liveness Verification",
+            checked = cfg.livenessRequired
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(livenessRequired = v) } }
+
         ToggleLine(
-            if (isBn) "কড়া চোখের পলক বাধ্যতামূলক (না থাকলে অটো-ডিটেক্ট)" else "Require Natural Blink (off = ZKTeco fast auto-detect)",
-            cfg.requireBlinkForLiveness
+            label = if (isBn) "কড়া চোখের পলক বাধ্যতামূলক (না থাকলে অটো-ডিটেক্ট)" else "Require Natural Blink (off = fast auto-detect)",
+            checked = cfg.requireBlinkForLiveness
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(requireBlinkForLiveness = v) } }
+
         ToggleLine(
             label = if (isBn) "মাস্ক/রোদচশমা (Occlusion) শনাক্তকরণ" else "Occlusion Detection (Mask / Dark Glasses)",
             checked = cfg.occlusionDetectionEnabled,
             modifier = Modifier.testTag("occlusion_detection_toggle")
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(occlusionDetectionEnabled = v) } }
+
         ToggleLine(
             label = if (isBn) "সীমান্তবর্তী স্কোরে ২-ফ্রেম যাচাই (Double-Frame)" else "Borderline Double-Frame Confirmation",
             checked = cfg.borderlineDoubleFrameEnabled,
             modifier = Modifier.testTag("borderline_double_frame_toggle")
         ) { v -> if (canConfig) viewModel.updateConfig { it.copy(borderlineDoubleFrameEnabled = v) } }
+
         HorizontalDivider(color = statusColors.borderSubtle)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (isBn) "হার্ডওয়্যার অ্যাক্সিলারেশন" else "Hardware Acceleration",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            StatusBadge(
-                text = when (state.modelInfo.activeBackend) {
-                    "GPU" -> if (isBn) "সক্রিয়: GPU" else "Active: GPU"
-                    "CPU_FALLBACK" -> if (isBn) "CPU (ফলব্যাক)" else "Active: CPU Fallback"
-                    else -> if (isBn) "সক্রিয়: CPU" else "Active: CPU"
-                },
-                color = if (state.modelInfo.activeBackend == "GPU") statusColors.verified else statusColors.info
-            )
-        }
-        val hwOptions = listOf(
-            Triple(HardwareAccelerationMode.AUTO_GPU_FALLBACK, if (isBn) "অটো (GPU/CPU)" else "Auto GPU/CPU", "hw_accel_auto_gpu"),
-            Triple(HardwareAccelerationMode.CPU_ONLY, if (isBn) "শুধু CPU" else "CPU Only", "hw_accel_cpu_only")
-        )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            hwOptions.forEachIndexed { idx, (mode, label, tag) ->
-                SegmentedButton(
-                    selected = cfg.hardwareAccelerationMode == mode,
-                    onClick = { if (canConfig) viewModel.updateConfig { it.copy(hardwareAccelerationMode = mode) } },
-                    enabled = canConfig,
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = hwOptions.size),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag(tag)
-                ) {
-                    Text(label, maxLines = 1)
-                }
-            }
-        }
-        HorizontalDivider(color = statusColors.borderSubtle)
+
         ToggleLine(
             label = if (isBn) "অ্যাডাপ্টিভ টেমপ্লেট অটো-আপডেট (ডিফল্ট বন্ধ)" else "Adaptive Template Auto-Update (Default OFF)",
             checked = cfg.adaptiveTemplateUpdateEnabled,
@@ -447,84 +492,6 @@ internal fun BiometricPolicyCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(
-            text = if (isBn) {
-                "পোস্ট-পাঞ্চ কার্ড স্থায়িত্ব: ${formatLocalizedNumber(holdSeconds.toInt(), language)} সেকেন্ড"
-            } else {
-                "Floating Card Hold: ${holdSeconds.toInt()}s"
-            },
-            style = MaterialTheme.typography.bodySmall
-        )
-        Slider(
-            value = holdSeconds,
-            onValueChange = { holdSeconds = it },
-            onValueChangeFinished = {
-                if (canConfig) {
-                    viewModel.updateConfig { it.copy(successDisplaySeconds = holdSeconds.toInt().coerceIn(1, 6)) }
-                }
-            },
-            valueRange = 1f..6f,
-            steps = 4,
-            enabled = canConfig
-        )
-        ToggleLine(if (isBn) "USB ফিঙ্গারপ্রিন্ট পাঞ্চ চালু রাখুন" else "Allow USB Fingerprint Punch", cfg.allowFingerprintFallback) { v -> if (canConfig) viewModel.updateConfig { it.copy(allowFingerprintFallback = v) } }
-        ToggleLine(
-            label = if (isBn) "মোশন-ওয়েক স্ট্যান্ডবাই ড্যাশবোর্ড (কাজ না থাকলে ক্যামেরা বন্ধ)" else "Motion-Wake Standby Dashboard (Close camera when idle)",
-            checked = cfg.standbyDashboardEnabled,
-            modifier = Modifier.testTag("standby_dashboard_toggle")
-        ) { v -> if (canConfig) viewModel.updateConfig { it.copy(standbyDashboardEnabled = v) } }
-        if (cfg.standbyDashboardEnabled) {
-            Text(
-                text = if (isBn) "স্ট্যান্ডবাইয়ে ফেরার সময় (মুখ না থাকলে)" else "Camera Sleep Timeout (no face)",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(5, 10, 20, 30).forEach { sec ->
-                    FilterChip(
-                        selected = cfg.cameraIdleTimeoutSeconds == sec,
-                        onClick = { if (canConfig) viewModel.updateConfig { it.copy(cameraIdleTimeoutSeconds = sec) } },
-                        enabled = canConfig,
-                        label = {
-                            Text(if (isBn) "${formatLocalizedNumber(sec, language)} সে." else "${sec}s")
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    )
-                }
-            }
-        }
-        ToggleLine(if (isBn) "টার্মিনাল স্ক্রিন সর্বদা চালু রাখুন" else "Keep Terminal Screen Awake", cfg.keepScreenAwake) { v -> if (canConfig) viewModel.updateConfig { it.copy(keepScreenAwake = v) } }
-        HorizontalDivider(color = statusColors.borderSubtle)
-        val retentionDigits = formatLocalizedNumber(cfg.biometricRetentionDays, language)
-        OutlinedButton(
-            onClick = { showPurgeConfirm = true },
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text(
-                if (isBn) "মেয়াদোত্তীর্ণ বায়োমেট্রিক মুছুন (>$retentionDigits দিন)"
-                else "Purge Expired Biometric Templates (>${cfg.biometricRetentionDays}d)"
-            )
-        }
-    }
-
-    if (showPurgeConfirm) {
-        ConfirmActionDialog(
-            title = strings.purgeExpiredConfirmTitle,
-            body = strings.purgeExpiredConfirmBody,
-            confirmLabel = strings.delete,
-            accentColor = statusColors.danger,
-            confirmContentColor = MaterialTheme.colorScheme.onError,
-            onConfirm = {
-                viewModel.purgeExpiredEnrollments()
-                showPurgeConfirm = false
-            },
-            onDismiss = { showPurgeConfirm = false }
-        )
     }
 }
 
@@ -533,7 +500,10 @@ internal fun VoiceFeedbackSettingsCard(
     state: AdminUiState,
     viewModel: AdminViewModel,
     canConfig: Boolean,
-    isBn: Boolean
+    isBn: Boolean,
+    collapsible: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
 ) {
     val statusColors = LocalTerminalStatusColors.current
     val language = LocalAppLanguage.current
@@ -543,16 +513,33 @@ internal fun VoiceFeedbackSettingsCard(
 
     ExecutiveSectionCard(
         title = if (isBn) "ভয়েস ও অডিও ফিডব্যাক" else "Voice & Audio Feedback",
+        subtitle = if (isBn) "পাঞ্চের পর অফলাইন ভয়েস ও বিপ সাউন্ড" else "Offline spoken cues & beep fallback",
         icon = Icons.AutoMirrored.Filled.VolumeUp,
-        accent = statusColors.info
+        accent = if (cfg.voiceFeedbackEnabled) statusColors.info else MaterialTheme.colorScheme.onSurfaceVariant,
+        summaryBadge = if (cfg.voiceFeedbackEnabled) {
+            if (isBn) "চালু • ${formatLocalizedDecimal(cfg.voiceSpeechRate, 1, language)}×" else "On • ${formatLocalizedDecimal(cfg.voiceSpeechRate, 1, language)}×"
+        } else {
+            if (isBn) "বন্ধ" else "Off"
+        },
+        collapsible = collapsible,
+        expanded = expanded,
+        onToggleExpand = onToggleExpand
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusBadge(
-                text = if (vs.englishAvailable) "EN Ready" else "EN Missing",
+                text = if (isBn) {
+                    if (vs.englishAvailable) "ইংরেজি প্রস্তুত" else "ইংরেজি নেই"
+                } else {
+                    if (vs.englishAvailable) "EN Ready" else "EN Missing"
+                },
                 color = if (vs.englishAvailable) statusColors.verified else statusColors.warning
             )
             StatusBadge(
-                text = if (vs.bengaliAvailable) "বাংলা Ready" else "বাংলা Missing",
+                text = if (isBn) {
+                    if (vs.bengaliAvailable) "বাংলা প্রস্তুত" else "বাংলা নেই"
+                } else {
+                    if (vs.bengaliAvailable) "বাংলা Ready" else "বাংলা Missing"
+                },
                 color = if (vs.bengaliAvailable) statusColors.verified else statusColors.warning
             )
         }

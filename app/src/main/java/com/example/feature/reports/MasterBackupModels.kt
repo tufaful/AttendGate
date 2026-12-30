@@ -1,6 +1,9 @@
 package com.example.feature.reports
 
+import com.example.core.biometric.HardwareAccelerationMode
 import com.example.core.biometric.ModelNormalizationMode
+import com.example.core.camera.AutoLightController
+import com.example.core.camera.FlashLightMode
 import com.example.core.database.AdminUserEntity
 import com.example.core.database.AttendanceCorrectionEntity
 import com.example.core.database.AuditLogEntity
@@ -122,8 +125,9 @@ data class TerminalConfigBackup(
     val livenessRequired: Boolean = true,
     val requireBlinkForLiveness: Boolean = false,
     val adaptiveLightingEnabled: Boolean = true,
-    val minFaceWidthRatio: Float = 0.20f,
-    val minBrightnessLuma: Float = 18f,
+    val queueFrontFaceModeEnabled: Boolean = true,
+    val minFaceWidthRatio: Float = 0.16f,
+    val minBrightnessLuma: Float = 14f,
     val terminalPunchMode: String = TerminalPunchMode.AUTO.name,
     val minInToOutGapMinutes: Int = 30,
     val firstInLastOutEnabled: Boolean = true,
@@ -133,14 +137,26 @@ data class TerminalConfigBackup(
     val allowFingerprintFallback: Boolean = true,
     val adminSessionTimeoutMinutes: Int = 15,
     val biometricRetentionDays: Int = 365,
+    val logRetentionDays: Int = 90,
+    val maxSavedLogs: Int = 300,
     val keepScreenAwake: Boolean = true,
     val standbyDashboardEnabled: Boolean = true,
     val cameraIdleTimeoutSeconds: Int = 10,
     val voiceFeedbackEnabled: Boolean = true,
     val voiceSpeechRate: Float = 1.0f,
     val voiceToneFallbackEnabled: Boolean = true,
+    val selectedModelKey: String = "bundled:facenet_512",
     val installedModelName: String = "",
-    val installedModelSha256: String = ""
+    val installedModelSha256: String = "",
+    val hardwareAccelerationMode: String = HardwareAccelerationMode.AUTO_GPU_FALLBACK.name,
+    val antiSpoofingEnabled: Boolean = true,
+    val antiSpoofingSensitivity: Float = 0.48f,
+    val adaptiveTemplateUpdateEnabled: Boolean = false,
+    val occlusionDetectionEnabled: Boolean = true,
+    val borderlineDoubleFrameEnabled: Boolean = true,
+    val defaultLightMode: String = FlashLightMode.AUTO.name,
+    val autoLightThresholdLuma: Float = AutoLightController.DEFAULT_TURN_ON_LUMA,
+    val wallpaperTheme: String = "AZURE"
 ) {
     fun toTerminalConfig(): TerminalConfig = TerminalConfig(
         terminalId = terminalId,
@@ -160,6 +176,7 @@ data class TerminalConfigBackup(
         livenessRequired = livenessRequired,
         requireBlinkForLiveness = requireBlinkForLiveness,
         adaptiveLightingEnabled = adaptiveLightingEnabled,
+        queueFrontFaceModeEnabled = queueFrontFaceModeEnabled,
         minFaceWidthRatio = minFaceWidthRatio.coerceIn(0.14f, 0.45f),
         minBrightnessLuma = minBrightnessLuma.coerceIn(10f, 100f),
         terminalPunchMode = runCatching {
@@ -173,14 +190,33 @@ data class TerminalConfigBackup(
         allowFingerprintFallback = allowFingerprintFallback,
         adminSessionTimeoutMinutes = adminSessionTimeoutMinutes.coerceIn(1, 120),
         biometricRetentionDays = biometricRetentionDays.coerceIn(30, 3650),
+        logRetentionDays = logRetentionDays.coerceIn(7, 365),
+        maxSavedLogs = maxSavedLogs.coerceIn(50, 5000),
         keepScreenAwake = keepScreenAwake,
         standbyDashboardEnabled = standbyDashboardEnabled,
         cameraIdleTimeoutSeconds = cameraIdleTimeoutSeconds.coerceIn(5, 60),
         voiceFeedbackEnabled = voiceFeedbackEnabled,
         voiceSpeechRate = voiceSpeechRate.coerceIn(0.8f, 1.3f),
         voiceToneFallbackEnabled = voiceToneFallbackEnabled,
+        selectedModelKey = selectedModelKey.ifBlank { "bundled:facenet_512" },
         installedModelName = installedModelName,
-        installedModelSha256 = installedModelSha256
+        installedModelSha256 = installedModelSha256,
+        hardwareAccelerationMode = runCatching {
+            HardwareAccelerationMode.valueOf(hardwareAccelerationMode)
+        }.getOrDefault(HardwareAccelerationMode.AUTO_GPU_FALLBACK),
+        antiSpoofingEnabled = antiSpoofingEnabled,
+        antiSpoofingSensitivity = antiSpoofingSensitivity.coerceIn(0.25f, 0.90f),
+        adaptiveTemplateUpdateEnabled = adaptiveTemplateUpdateEnabled,
+        occlusionDetectionEnabled = occlusionDetectionEnabled,
+        borderlineDoubleFrameEnabled = borderlineDoubleFrameEnabled,
+        defaultLightMode = runCatching {
+            FlashLightMode.valueOf(defaultLightMode)
+        }.getOrDefault(FlashLightMode.AUTO),
+        autoLightThresholdLuma = autoLightThresholdLuma.coerceIn(
+            AutoLightController.MIN_THRESHOLD_LUMA,
+            AutoLightController.MAX_THRESHOLD_LUMA
+        ),
+        wallpaperTheme = wallpaperTheme.ifBlank { "AZURE" }
     )
 
     companion object {
@@ -200,6 +236,7 @@ data class TerminalConfigBackup(
             livenessRequired = cfg.livenessRequired,
             requireBlinkForLiveness = cfg.requireBlinkForLiveness,
             adaptiveLightingEnabled = cfg.adaptiveLightingEnabled,
+            queueFrontFaceModeEnabled = cfg.queueFrontFaceModeEnabled,
             minFaceWidthRatio = cfg.minFaceWidthRatio,
             minBrightnessLuma = cfg.minBrightnessLuma,
             terminalPunchMode = cfg.terminalPunchMode.name,
@@ -211,14 +248,26 @@ data class TerminalConfigBackup(
             allowFingerprintFallback = cfg.allowFingerprintFallback,
             adminSessionTimeoutMinutes = cfg.adminSessionTimeoutMinutes,
             biometricRetentionDays = cfg.biometricRetentionDays,
+            logRetentionDays = cfg.logRetentionDays,
+            maxSavedLogs = cfg.maxSavedLogs,
             keepScreenAwake = cfg.keepScreenAwake,
             standbyDashboardEnabled = cfg.standbyDashboardEnabled,
             cameraIdleTimeoutSeconds = cfg.cameraIdleTimeoutSeconds,
             voiceFeedbackEnabled = cfg.voiceFeedbackEnabled,
             voiceSpeechRate = cfg.voiceSpeechRate,
             voiceToneFallbackEnabled = cfg.voiceToneFallbackEnabled,
+            selectedModelKey = cfg.selectedModelKey,
             installedModelName = cfg.installedModelName,
-            installedModelSha256 = cfg.installedModelSha256
+            installedModelSha256 = cfg.installedModelSha256,
+            hardwareAccelerationMode = cfg.hardwareAccelerationMode.name,
+            antiSpoofingEnabled = cfg.antiSpoofingEnabled,
+            antiSpoofingSensitivity = cfg.antiSpoofingSensitivity,
+            adaptiveTemplateUpdateEnabled = cfg.adaptiveTemplateUpdateEnabled,
+            occlusionDetectionEnabled = cfg.occlusionDetectionEnabled,
+            borderlineDoubleFrameEnabled = cfg.borderlineDoubleFrameEnabled,
+            defaultLightMode = cfg.defaultLightMode.name,
+            autoLightThresholdLuma = cfg.autoLightThresholdLuma,
+            wallpaperTheme = cfg.wallpaperTheme
         )
     }
 }

@@ -20,8 +20,8 @@ class LivenessDetector(
     private val openEyeThreshold: Float = 0.68f,
     private val closedEyeThreshold: Float = 0.28f,
     private val minYawSweepDegrees: Float = 7.0f,
-    private val fastAutoYawSweepDegrees: Float = 1.25f,
-    private val fastAutoEyeDeltaThreshold: Float = 0.055f
+    private val fastAutoYawSweepDegrees: Float = 0.90f,
+    private val fastAutoEyeDeltaThreshold: Float = 0.045f
 ) {
     private var activeTrackingId: Int? = null
     private var sessionStartMs: Long = 0L
@@ -86,8 +86,8 @@ class LivenessDetector(
             val fastMicroMotion = (headMoved && frameCount >= 2 && sawEyesOpen) ||
                 (headMoved && frameCount >= 3)
             val fastEyeVitality = (eyeDelta >= fastAutoEyeDeltaThreshold && frameCount >= 2 && sawEyesOpen) ||
-                (eyeDelta >= 0.032f && frameCount >= 3 && sawEyesOpen)
-            val fastNaturalPresence = frameCount >= 4 && sawEyesOpen && (yawSweep >= 0.65f || eyeDelta >= 0.022f)
+                (eyeDelta >= 0.028f && frameCount >= 3 && sawEyesOpen)
+            val fastNaturalPresence = frameCount >= 3 && sawEyesOpen && (yawSweep >= 0.50f || eyeDelta >= 0.018f)
             blinkCompleted || fastMicroMotion || fastEyeVitality || fastNaturalPresence
         }
 

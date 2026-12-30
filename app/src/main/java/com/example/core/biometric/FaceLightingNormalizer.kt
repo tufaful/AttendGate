@@ -44,7 +44,7 @@ object FaceLightingNormalizer {
 
         val hist = IntArray(256)
         var sampled = 0
-        val step = 2
+        val step = 4
         for (y in 0 until h step step) {
             val row = y * w
             for (x in 0 until w step step) {

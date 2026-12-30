@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
@@ -40,7 +42,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.PendingActions
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -76,10 +77,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -151,16 +155,36 @@ fun EmployeesTab(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val focusManager = LocalFocusManager.current
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 840.dp)
+        ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = if (isBn) "অনুসন্ধান মুছুন" else "Clear search"
+                            )
+                        }
+                    }
+                } else null,
                 placeholder = {
                     Text(if (isBn) "নাম, আইডি বা বিভাগ খুঁজুন…" else "Search name, ID, department…")
                 },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -225,11 +249,19 @@ fun EmployeesTab(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val empDisplayName = if (isBn && emp.fullNameBn.isNotBlank()) emp.fullNameBn else emp.fullName
+                                    val initials = empDisplayName.trim()
+                                        .split(" ")
+                                        .filter { it.isNotBlank() }
+                                        .take(2)
+                                        .joinToString("") { it.first().uppercase() }
+                                        .ifBlank { emp.employeeCode.take(2) }
                                     Box(
                                         modifier = Modifier
                                             .size(46.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!emp.photoUri.isNullOrBlank()) {
@@ -240,10 +272,11 @@ fun EmployeesTab(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
-                                            Icon(
-                                                imageVector = Icons.Filled.Person,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            Text(
+                                                text = initials,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -478,13 +511,19 @@ fun EmployeesTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.revokeEmployeeFace(emp, reason)
-                    revokingEmployee = null
-                }) { Text(strings.confirm) }
+                Button(
+                    onClick = {
+                        viewModel.revokeEmployeeFace(emp, reason)
+                        revokingEmployee = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(strings.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = { revokingEmployee = null }) { Text(strings.cancel) }
+                TextButton(
+                    onClick = { revokingEmployee = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(strings.cancel) }
             }
         )
     }
@@ -508,11 +547,15 @@ fun EmployeesTab(
                     onClick = {
                         viewModel.deleteEmployee(emp)
                         deletingEmployee = null
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text(strings.delete) }
             },
             dismissButton = {
-                TextButton(onClick = { deletingEmployee = null }) { Text(strings.cancel) }
+                TextButton(
+                    onClick = { deletingEmployee = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(strings.cancel) }
             }
         )
     }

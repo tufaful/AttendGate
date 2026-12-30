@@ -19,6 +19,10 @@ import com.example.core.settings.TerminalPreferencesStore
 import com.example.data.repository.AttendanceRepository
 import com.example.feature.reports.MasterBackupManager
 import com.example.feature.reports.ReportExportManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Explicit constructor-injection dependency graph for the 100% offline local terminal application.
@@ -56,8 +60,13 @@ class AttendGateApplication : Application() {
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        appScope.launch {
+            runCatching { container.attendanceRepository.enforceLogRetention() }
+        }
     }
 }

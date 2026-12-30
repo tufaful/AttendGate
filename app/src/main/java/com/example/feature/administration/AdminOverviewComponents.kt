@@ -45,6 +45,7 @@ import com.example.core.database.PunchEventEntity
 import com.example.core.database.PunchEventType
 import com.example.core.designsystem.LocalTerminalStatusColors
 import com.example.core.localization.AppLanguage
+import com.example.core.localization.formatLocalizedDateText
 import com.example.core.localization.formatLocalizedTime
 import java.time.ZoneId
 
@@ -482,7 +483,7 @@ internal fun RecentPunchActivityRow(
                 }
             }
             Text(
-                text = "${punch.employeeCodeSnapshot} • ${punch.attendanceDateLocal} • $timeText",
+                text = "${punch.employeeCodeSnapshot} • ${formatLocalizedDateText(punch.attendanceDateLocal, language)} • $timeText",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
